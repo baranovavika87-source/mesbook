@@ -204,6 +204,7 @@ export default function ChatsPage() {
   const currentUserId = getUserId();
 
   const [lang] = useState<'ru' | 'en'>((localStorage.getItem('mesbook_lang') as 'ru' | 'en') || 'ru');
+  const t = translations[lang];
   const [showWallTab, setShowWallTab] = useState(() => localStorage.getItem('mesbook_show_wall_tab') === 'true');
 
   const [chats, setChats] = useState<any[]>(() => {
