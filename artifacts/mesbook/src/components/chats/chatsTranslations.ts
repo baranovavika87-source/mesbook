@@ -36,7 +36,9 @@ export const translations = {
     errorNet: "Ошибка сети",
     isTyping: "печатает...",
     areTyping: "печатают...",
-    cancel: "Отмена"
+    cancel: "Отмена",
+    connecting: "Соединение...",
+    updating: "Обновление..."
   },
   en: {
     chats: "Chats",
@@ -75,6 +77,8 @@ export const translations = {
     errorNet: "Network error",
     isTyping: "is typing...",
     areTyping: "are typing...",
-    cancel: "Cancel"
+    cancel: "Cancel",
+    connecting: "Connecting...",
+    updating: "Updating..."
   }
 };
