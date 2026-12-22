@@ -1,203 +1,16 @@
+import type React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Search, MessageSquare, Users, Bookmark, Settings, UserPlus, Volume2, Check, X, Loader2, ArrowLeft, Camera } from 'lucide-react';
+import { Search, MessageSquare, Users, X, ArrowLeft } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { saveSecureData, loadSecureData } from '../cryptoDB';
+import { translations } from '../components/chats/chatsTranslations';
+import { getUserId } from '../components/chats/chatsUtils';
+import { ChatCard, GlobalUserCard } from '../components/chats/ChatListItem';
+import { ChatsSidebar } from '../components/chats/ChatsSidebar';
+import { ChatsModals } from '../components/chats/ChatsModals';
 
 let socket: any = null;
-
-const NL = String.fromCharCode(10);
-const CR = String.fromCharCode(13);
-const DOUBLE_NL = NL + NL;
-
-const getUserId = () => {
-  try {
-    const u = JSON.parse(localStorage.getItem('mesbook_user') || '{}');
-    return u.id || u.userId || u._id || 1;
-  } catch (e) {
-    return 1;
-  }
-};
-
-const translations = {
-  ru: {
-    chats: "Чаты",
-    wall: "Стена",
-    search: "Поиск",
-    globalSearch: "Глобальный поиск",
-    yourChats: "Ваши чаты",
-    nothingFound: "Ничего не найдено",
-    startTyping: "Начните вводить имя",
-    noChats: "Нет сообщений",
-    addAccount: "Добавить аккаунт",
-    createGroup: "Создать группу",
-    createChannel: "Создать канал",
-    saved: "Избранное",
-    settings: "Настройки",
-    loginAcc: "Войти",
-    newAcc: "Новый аккаунт",
-    login: "Войти",
-    create: "Создать",
-    namePlaceholder: "Имя (например, Игорь)",
-    usernamePlaceholder: "Никнейм (@username)",
-    passwordPlaceholder: "Пароль",
-    continue: "Продолжить",
-    groupName: "Название группы",
-    channelName: "Название канала",
-    description: "Описание",
-    descPlaceholderGroup: "Дополнительное описание группы",
-    descPlaceholderChannel: "Дополнительное описание канала",
-    photo: "Фотография",
-    video: "Видео",
-    voiceMsg: "Голосовое сообщение",
-    videoNoteMsg: "Видеосообщение",
-    noMessages: "Нет сообщений",
-    companion: "Собеседник",
-    errorLogin: "Ошибка входа",
-    errorNet: "Ошибка сети",
-    isTyping: "печатает...",
-    areTyping: "печатают...",
-    cancel: "Отмена"
-  },
-  en: {
-    chats: "Chats",
-    wall: "Wall",
-    search: "Search",
-    globalSearch: "Global Search",
-    yourChats: "Your Chats",
-    nothingFound: "Nothing found",
-    startTyping: "Start typing a name",
-    noChats: "No messages",
-    addAccount: "Add Account",
-    createGroup: "Create Group",
-    createChannel: "Create Channel",
-    saved: "Saved Messages",
-    settings: "Settings",
-    loginAcc: "Log In",
-    newAcc: "New Account",
-    login: "Log In",
-    create: "Create",
-    namePlaceholder: "Name (e.g., Igor)",
-    usernamePlaceholder: "Username (@username)",
-    passwordPlaceholder: "Password",
-    continue: "Continue",
-    groupName: "Group Name",
-    channelName: "Channel Name",
-    description: "Description",
-    descPlaceholderGroup: "Optional group description",
-    descPlaceholderChannel: "Optional channel description",
-    photo: "Photo",
-    video: "Video",
-    voiceMsg: "Voice message",
-    videoNoteMsg: "Video message",
-    noMessages: "No messages",
-    companion: "Companion",
-    errorLogin: "Login error",
-    errorNet: "Network error",
-    isTyping: "is typing...",
-    areTyping: "are typing...",
-    cancel: "Cancel"
-  }
-};
-
-const isMediaLink = (word: string) => {
-  const lower = word.toLowerCase();
-  if (!lower.startsWith('http://') && !lower.startsWith('https://')) return false;
-  return (
-    lower.includes('cloudinary.com') ||
-    lower.includes('/upload/') ||
-    lower.endsWith('.jpg') ||
-    lower.endsWith('.jpeg') ||
-    lower.endsWith('.png') ||
-    lower.endsWith('.webp') ||
-    lower.endsWith('.gif') ||
-    lower.endsWith('.mp4') ||
-    lower.endsWith('.webm') ||
-    lower.endsWith('.mov')
-  );
-};
-
-const parseLastMessagePreview = (rawMsg: any, t: any) => {
-  if (!rawMsg || typeof rawMsg !== 'string') {
-    return { kind: 'empty', text: t.noMessages };
-  }
-
-  let text = rawMsg.split(CR).join('').trim();
-
-  if (text.startsWith('> ')) {
-    const parts = text.split(DOUBLE_NL);
-    if (parts.length > 1) {
-      text = parts.slice(1).join(DOUBLE_NL).trim();
-    } else {
-      text = text.slice(2).trim();
-    }
-  }
-
-  const hasVoice = text.includes('[VOICE]');
-  const hasVideoNote = text.includes('[VIDEO_NOTE]');
-  const hasMediaTag = text.includes('[MEDIA]') || text.includes('[media]');
-
-  const words = text.split(NL).join(' ').split(' ');
-  const cleanWords: string[] = [];
-  let detectedMediaUrl = '';
-
-  for (const w of words) {
-    const trimmed = w.trim();
-    if (!trimmed) continue;
-    if (
-      trimmed === '[VOICE]' ||
-      trimmed === '[VIDEO_NOTE]' ||
-      trimmed === '[MEDIA]' ||
-      trimmed === '[media]' ||
-      trimmed === '[]'
-    ) {
-      continue;
-    }
-    if (trimmed.startsWith('D:') && trimmed.length <= 8) {
-      continue;
-    }
-    if (trimmed.startsWith('[MEDIA]http')) {
-      detectedMediaUrl = trimmed.slice(7);
-      continue;
-    }
-    if (isMediaLink(trimmed)) {
-      detectedMediaUrl = trimmed;
-      continue;
-    }
-    cleanWords.push(trimmed);
-  }
-
-  const cleanText = cleanWords.join(' ').trim();
-
-  if (hasVoice) {
-    return { kind: 'voice', text: cleanText || t.voiceMsg };
-  }
-  if (hasVideoNote) {
-    return { kind: 'video_note', text: cleanText || t.videoNoteMsg };
-  }
-  if (hasMediaTag || detectedMediaUrl) {
-    const lowerUrl = detectedMediaUrl.toLowerCase();
-    const isVid = lowerUrl.endsWith('.mp4') || lowerUrl.endsWith('.webm') || lowerUrl.endsWith('.mov') || lowerUrl.includes('/video/upload/');
-    if (isVid) {
-      return { kind: 'video', text: cleanText || t.video };
-    }
-    return { kind: 'photo', text: cleanText || t.photo };
-  }
-
-  return { kind: 'text', text: cleanText || t.noMessages };
-};
-
-const formatChatListTime = (timeRaw: any, lang: 'ru' | 'en') => {
-  if (!timeRaw) return '';
-  const d = new Date(timeRaw);
-  if (isNaN(d.getTime())) return '';
-  const now = new Date();
-  const isToday = d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-  if (isToday) {
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
-  return d.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { day: '2-digit', month: '2-digit' });
-};
 
 export default function ChatsPage() {
   const [search, setSearch] = useState('');
@@ -205,13 +18,13 @@ export default function ChatsPage() {
 
   const [lang] = useState<'ru' | 'en'>((localStorage.getItem('mesbook_lang') as 'ru' | 'en') || 'ru');
   const t = translations[lang];
-  const [showWallTab, setShowWallTab] = useState(() => localStorage.getItem('mesbook_show_wall_tab') === 'true');
+  const [showWallTab] = useState(() => localStorage.getItem('mesbook_show_wall_tab') === 'true');
 
   const [chats, setChats] = useState<any[]>(() => {
     try {
       const saved = localStorage.getItem('mesbook_chats_' + currentUserId);
       return saved ? JSON.parse(saved) : [];
-    } catch(e) { return []; }
+    } catch (e) { return []; }
   });
 
   const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -231,7 +44,7 @@ export default function ChatsPage() {
     try {
       const saved = localStorage.getItem('mesbook_user');
       return saved ? JSON.parse(saved) : null;
-    } catch(e) { return null; }
+    } catch (e) { return null; }
   });
 
   const [accounts, setAccounts] = useState<any[]>(() => {
@@ -240,7 +53,7 @@ export default function ChatsPage() {
       const unique = Array.from(new Map(accs.map((a: any) => [String(a.id), a])).values());
       localStorage.setItem('mesbook_accounts', JSON.stringify(unique));
       return unique;
-    } catch(e) { return []; }
+    } catch (e) { return []; }
   });
 
   const [showAddAccountModal, setShowAddAccountModal] = useState(false);
@@ -253,14 +66,13 @@ export default function ChatsPage() {
   const [savedMessages, setSavedMessages] = useState<any[]>(() => {
     try {
       const saved = localStorage.getItem('mesbook_saved_messages_' + currentUserId);
-      return saved ? JSON.parse(saved).map((m: any) => ({...m, isSending: false})) : [];
-    } catch(e) { return []; }
+      return saved ? JSON.parse(saved).map((m: any) => ({ ...m, isSending: false })) : [];
+    } catch (e) { return []; }
   });
 
   const [, setLocation] = useLocation();
   const touchStartX = useRef<number | null>(null);
 
-  // ЗАГРУЗКА ЗАШИФРОВАННЫХ ДАННЫХ ИЗ CRYPTODB ПРИ СТАРТЕ
   useEffect(() => {
     const syncEncryptedStorage = async () => {
       const encChats = await loadSecureData('mesbook_chats_' + currentUserId);
@@ -343,7 +155,7 @@ export default function ChatsPage() {
           setSavedMessages(encSaved.map((m: any) => ({ ...m, isSending: false })));
         }
       }
-    } catch(e) {}
+    } catch (e) {}
   };
 
   useEffect(() => {
@@ -417,7 +229,7 @@ export default function ChatsPage() {
     return timeB - timeA;
   });
 
-  const filteredChats = allDynamicChats.filter((c: any) => 
+  const filteredChats = allDynamicChats.filter((c: any) =>
     (c.participant?.displayName || '').toLowerCase().includes(search.toLowerCase())
   );
 
@@ -462,7 +274,7 @@ export default function ChatsPage() {
     setIsUploadingModalAvatar(true);
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('upload_preset', 'mesogram-cloud'); 
+    formData.append('upload_preset', 'mesogram-cloud');
     try {
       const res = await fetch('https://api.cloudinary.com/v1_1/wrwmuyjl/auto/upload', { method: 'POST', body: formData });
       const data = await res.json();
@@ -481,8 +293,8 @@ export default function ChatsPage() {
     setIsAddingAccount(true);
     try {
       const url = isLoginMode ? '/api/login' : '/api/register';
-      const body = isLoginMode 
-        ? { username: newUsername, password: newPassword } 
+      const body = isLoginMode
+        ? { username: newUsername, password: newPassword }
         : { username: newUsername, password: newPassword, displayName: newName };
 
       const res = await fetch(url, {
@@ -522,252 +334,29 @@ export default function ChatsPage() {
     return 0;
   });
 
-  const renderChatCard = (chat: any, index: number, arr: any[]) => {
-    const isLast = index === arr.length - 1;
-    const participant = chat.participant || {};
-    const isSaved = participant.isSaved || String(chat.id) === 'saved';
-    const isOnline = participant.lastSeen ? (Date.now() - participant.lastSeen < 15000) : false;
-    const timeRaw = chat.lastMessageAt || chat.lastMessageTime;
-
-    const isLastMessageMine = String(chat.lastMessageSenderId) === String(currentUserId);
-    const isLastMessageRead = chat.lastMessageRead === 1 || chat.lastMessageRead === true || chat.lastMessageRead === '1';
-
-    const typingNames = chat.typing || [];
-    const isTyping = typingNames.length > 0;
-
-    const parsedPreview = parseLastMessagePreview(chat.lastMessage, t);
-    let typingText = '';
-
-    if (isTyping) {
-       if (typingNames.length === 1) {
-          typingText = participant.isGroup || participant.isChannel ? `${typingNames[0]} ${t.isTyping}` : t.isTyping;
-       } else {
-          typingText = `${typingNames.length} ${t.areTyping}`;
-       }
-    }
-
-    return (
-      <Link key={'/chat/' + chat.id} href={'/chat/' + chat.id}>
-        <a className={`flex items-center px-4 active:bg-black/[0.05] dark:active:bg-white/[0.05] hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors bg-white dark:bg-[#222224] relative ${isLast ? '' : 'border-b border-black/[0.07] dark:border-white/[0.07]'}`}>
-          <div className="py-3 flex items-center shrink-0">
-            <div className="relative w-[54px] h-[54px]">
-              <div className={`w-full h-full rounded-full flex items-center justify-center overflow-hidden border border-black/5 dark:border-white/5 ${isSaved ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f]' : 'bg-[#e5e5ea] dark:bg-[#333336] text-[#1d1d1f] dark:text-[#f5f5f7]'}`}>
-                {isSaved ? (
-                  <Bookmark size={24} fill="currentColor" />
-                ) : participant.avatarUrl && participant.avatarUrl.length > 5 ? (
-                  <img 
-                    src={participant.avatarUrl} 
-                    alt="Avatar" 
-                    className="w-full h-full object-cover" 
-                    onError={(e) => { e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(participant.displayName || 'U')}&background=333336&color=f5f5f7&size=120`; }} 
-                  />
-                ) : (
-                  <span className="text-[20px] font-semibold">{(participant.displayName || 'U').charAt(0).toUpperCase()}</span>
-                )}
-              </div>
-              {isOnline && !participant.isGroup && !participant.isChannel && !isSaved && (
-                <div className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 bg-[#1d1d1f] dark:bg-[#f5f5f7] border-2 border-white dark:border-[#222224] rounded-full z-10"></div>
-              )}
-            </div>
-          </div>
-
-          <div className="ml-3.5 py-3 flex-1 overflow-hidden flex flex-col justify-center min-h-[74px]">
-            <div className="flex justify-between items-baseline mb-1">
-              <h3 className="font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] text-[16px] truncate pr-2 tracking-tight leading-snug">
-                {isSaved ? t.saved : (participant.displayName || t.companion)}
-              </h3>
-              <div className="flex items-center gap-1 shrink-0">
-                {chat.lastMessage && !isTyping && (isSaved || (isLastMessageMine && !participant.isChannel)) && (
-                  <div className="flex -space-x-1.5 items-center text-[#1d1d1f] dark:text-[#f5f5f7] opacity-80 mr-0.5">
-                    <Check size={14} strokeWidth={2.2} />
-                    {(isSaved || isLastMessageRead) && <Check size={14} strokeWidth={2.2} />}
-                  </div>
-                )}
-                {timeRaw && (
-                  <span className="text-[12px] font-medium text-[#86868b] dark:text-[#8e8e93]">
-                    {formatChatListTime(timeRaw, lang)}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              {isTyping ? (
-                <p className="text-[15px] truncate text-[#1d1d1f] dark:text-[#f5f5f7] font-medium leading-snug">
-                  {typingText}
-                </p>
-              ) : (
-                <div className="flex items-center overflow-hidden pr-2 text-[#86868b] dark:text-[#a1a1aa]">
-                  <p className="text-[15px] truncate leading-snug">
-                    {parsedPreview.text}
-                  </p>
-                </div>
-              )}
-
-              {!isTyping && !isSaved && (!isLastMessageMine || participant.isChannel) && chat.unreadCount > 0 && (
-                <div className="bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] text-[12px] font-bold px-1.5 h-[20px] rounded-full min-w-[20px] flex items-center justify-center shrink-0">
-                  {chat.unreadCount}
-                </div>
-              )}
-            </div>
-          </div>
-        </a>
-      </Link>
-    );
-  };
-
-  const renderGlobalUserCard = (user: any, index: number, arr: any[]) => {
-    const isLast = index === arr.length - 1;
-    const isOnline = user.lastSeen ? (Date.now() - user.lastSeen < 15000) : false;
-
-    return (
-      <Link key={user.id} href={'/chat/' + user.id}>
-        <a 
-          onClick={() => sessionStorage.setItem('chat_name_' + user.id, user.displayName)}
-          className={`flex items-center px-4 active:bg-black/[0.05] dark:active:bg-white/[0.05] hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors bg-white dark:bg-[#222224] ${isLast ? '' : 'border-b border-black/[0.07] dark:border-white/[0.07]'}`}
-        >
-          <div className="py-3 flex items-center shrink-0">
-            <div className="relative w-[50px] h-[50px]">
-              <div className="w-full h-full rounded-full bg-[#e5e5ea] dark:bg-[#333336] flex items-center justify-center overflow-hidden border border-black/5 dark:border-white/5">
-                {user.avatarUrl && user.avatarUrl.length > 5 ? (
-                  <img 
-                    src={user.avatarUrl} 
-                    alt="Avatar" 
-                    className="w-full h-full object-cover" 
-                    onError={(e) => { e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || 'U')}&background=333336&color=f5f5f7&size=120`; }} 
-                  />
-                ) : (
-                  <span className="text-[#1d1d1f] dark:text-[#f5f5f7] font-semibold text-[18px]">{(user.displayName || 'U').charAt(0).toUpperCase()}</span>
-                )}
-              </div>
-              {isOnline && (
-                <div className="absolute bottom-0.5 right-0.5 w-3 h-3 bg-[#1d1d1f] dark:bg-[#f5f5f7] border-2 border-white dark:border-[#222224] rounded-full z-10"></div>
-              )}
-            </div>
-          </div>
-
-          <div className="ml-3.5 py-3.5 flex-1 flex flex-col justify-center">
-            <span className="font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] text-[16px] tracking-tight">{user.displayName}</span>
-            {user.username && <span className="text-[13px] text-[#86868b] dark:text-[#8e8e93]">{user.username}</span>}
-          </div>
-        </a>
-      </Link>
-    );
-  };
-
   return (
-    <div 
+    <div
       className="flex h-[100dvh] flex-col bg-[#f5f5f7] dark:bg-[#161618] transition-colors duration-300 relative overflow-hidden font-sans selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      {isSidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black/40 z-40 transition-opacity backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setIsSidebarOpen(false)}
-        />
-      )}
+      <ChatsSidebar
+        isSidebarOpen={isSidebarOpen}
+        setIsSidebarOpen={setIsSidebarOpen}
+        currentUser={currentUser}
+        sortedAccounts={sortedAccounts}
+        switchAccount={switchAccount}
+        setShowAddAccountModal={setShowAddAccountModal}
+        setModalType={setModalType}
+        t={t}
+      />
 
-      {/* Боковое меню (без кнопки смены темы) */}
-      <div className={`fixed top-0 left-0 h-full w-[82%] max-w-[310px] bg-[#f5f5f7] dark:bg-[#161618] z-50 transform transition-transform duration-300 ease-out flex flex-col border-r border-black/5 dark:border-white/5 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="p-6 pt-12 pb-5 flex justify-between items-start relative bg-white dark:bg-[#222224] border-b border-black/5 dark:border-white/5">
-          <div className="flex flex-col">
-            <div className="w-[60px] h-[60px] bg-[#e5e5ea] dark:bg-[#333336] rounded-full flex items-center justify-center text-[22px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7] mb-3 overflow-hidden border border-black/5 dark:border-white/5">
-              {currentUser?.avatarUrl && currentUser.avatarUrl.length > 5 ? (
-                <img 
-                  src={currentUser.avatarUrl} 
-                  alt="Avatar" 
-                  className="w-full h-full object-cover" 
-                  onError={(e) => { e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.displayName || 'U')}&background=333336&color=f5f5f7&size=120`; }} 
-                />
-              ) : (
-                currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : "U"
-              )}
-            </div>
-            <h2 className="text-[17px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] leading-tight tracking-tight">
-              {currentUser?.displayName || 'Игорь'}
-            </h2>
-            <p className="text-[14px] text-[#86868b] dark:text-[#98989d] mt-0.5">
-              {currentUser?.username || '@user'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col py-4 overflow-y-auto flex-1 gap-3.5 px-3.5">
-          <div className="bg-white dark:bg-[#222224] rounded-[18px] overflow-hidden border border-black/5 dark:border-white/5">
-            {sortedAccounts.length > 1 && (
-              <div className="flex flex-col">
-                {sortedAccounts.map(acc => {
-                  const isActive = String(acc.id) === String(currentUser?.id);
-                  return (
-                    <button 
-                      key={acc.id} 
-                      onClick={() => !isActive && switchAccount(acc)} 
-                      className={`flex items-center gap-3 px-4 py-3 transition-colors w-full text-left border-b border-black/5 dark:border-white/5 last:border-0 ${isActive ? 'cursor-default' : 'active:bg-black/[0.04] dark:active:bg-white/[0.04]'}`}
-                    >
-                      <div className="w-8 h-8 bg-[#e5e5ea] dark:bg-[#333336] rounded-full flex items-center justify-center overflow-hidden shrink-0 text-[#1d1d1f] dark:text-[#f5f5f7] font-semibold text-[13px] border border-black/5 dark:border-white/5">
-                        {acc.avatarUrl && acc.avatarUrl.length > 5 ? <img src={acc.avatarUrl} className="w-full h-full object-cover" onError={(e) => { e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(acc.displayName || 'U')}&background=333336&color=f5f5f7&size=120`; }} /> : acc.displayName?.charAt(0).toUpperCase()}
-                      </div>
-                      <span className={`text-[15px] tracking-tight flex-1 truncate ${isActive ? 'font-semibold text-[#1d1d1f] dark:text-[#f5f5f7]' : 'font-medium text-[#86868b] dark:text-[#98989d]'}`}>
-                        {acc.displayName}
-                      </span>
-                      {isActive && <Check size={17} className="text-[#1d1d1f] dark:text-[#f5f5f7]" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            <button 
-              onClick={() => { setIsSidebarOpen(false); setShowAddAccountModal(true); }} 
-              className="flex items-center gap-3.5 px-4 py-3.5 text-[#1d1d1f] dark:text-[#f5f5f7] active:bg-black/[0.04] dark:active:bg-white/[0.04] transition-colors w-full text-left"
-            >
-              <UserPlus size={20} className="text-[#86868b] dark:text-[#98989d]" />
-              <span className="text-[15px] font-medium tracking-tight">{t.addAccount}</span>
-            </button>
-          </div>
-
-          <div className="bg-white dark:bg-[#222224] rounded-[18px] overflow-hidden flex flex-col border border-black/5 dark:border-white/5">
-            <button 
-              onClick={() => { setIsSidebarOpen(false); setModalType('group'); }} 
-              className="flex items-center gap-3.5 px-4 py-3.5 text-[#1d1d1f] dark:text-[#f5f5f7] active:bg-black/[0.04] dark:active:bg-white/[0.04] transition-colors w-full text-left border-b border-black/5 dark:border-white/5"
-            >
-              <Users size={20} className="text-[#86868b] dark:text-[#98989d]" />
-              <span className="text-[15px] font-medium tracking-tight">{t.createGroup}</span>
-            </button>
-            <button 
-              onClick={() => { setIsSidebarOpen(false); setModalType('channel'); }} 
-              className="flex items-center gap-3.5 px-4 py-3.5 text-[#1d1d1f] dark:text-[#f5f5f7] active:bg-black/[0.04] dark:active:bg-white/[0.04] transition-colors w-full text-left"
-            >
-              <Volume2 size={20} className="text-[#86868b] dark:text-[#98989d]" />
-              <span className="text-[15px] font-medium tracking-tight">{t.createChannel}</span>
-            </button>
-          </div>
-
-          <div className="bg-white dark:bg-[#222224] rounded-[18px] overflow-hidden flex flex-col border border-black/5 dark:border-white/5">
-            <Link href="/chat/saved">
-              <a onClick={() => setIsSidebarOpen(false)} className="flex items-center gap-3.5 px-4 py-3.5 text-[#1d1d1f] dark:text-[#f5f5f7] active:bg-black/[0.04] dark:active:bg-white/[0.04] transition-colors border-b border-black/5 dark:border-white/5">
-                <Bookmark size={20} className="text-[#86868b] dark:text-[#98989d]" />
-                <span className="text-[15px] font-medium tracking-tight">{t.saved}</span>
-              </a>
-            </Link>
-
-            <Link href="/settings">
-              <a onClick={() => setIsSidebarOpen(false)} className="flex items-center gap-3.5 px-4 py-3.5 text-[#1d1d1f] dark:text-[#f5f5f7] active:bg-black/[0.04] dark:active:bg-white/[0.04] transition-colors">
-                <Settings size={20} className="text-[#86868b] dark:text-[#98989d]" />
-                <span className="text-[15px] font-medium tracking-tight">{t.settings}</span>
-              </a>
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Экран поиска */}
       {isSearchOpen ? (
         <div className="flex flex-col h-full bg-[#f5f5f7] dark:bg-[#161618] animate-in fade-in duration-150">
           <header className="px-4 pt-12 pb-3 bg-[#f5f5f7]/90 dark:bg-[#161618]/90 backdrop-blur-xl relative z-10 flex flex-col">
             <div className="flex items-center gap-3 h-10">
-              <button 
-                onClick={() => { setIsSearchOpen(false); setSearch(''); }} 
+              <button
+                onClick={() => { setIsSearchOpen(false); setSearch(''); }}
                 className="text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-95 transition-transform p-1 -ml-1"
               >
                 <ArrowLeft size={24} />
@@ -791,8 +380,8 @@ export default function ChatsPage() {
           <main className="flex-1 overflow-y-auto pt-2 pb-20">
             {search.length < 2 && searchResults.length === 0 && (
               <div className="text-center py-24 text-[#86868b] dark:text-[#98989d]">
-                 <Search size={40} className="mx-auto mb-3 opacity-30" />
-                 <p className="text-[15px]">{t.startTyping}</p>
+                <Search size={40} className="mx-auto mb-3 opacity-30" />
+                <p className="text-[15px]">{t.startTyping}</p>
               </div>
             )}
 
@@ -803,7 +392,9 @@ export default function ChatsPage() {
                     <div className="px-4 py-2 border-b border-black/[0.06] dark:border-white/[0.06] bg-black/[0.02] dark:bg-white/[0.02]">
                       <span className="text-[11px] font-bold text-[#86868b] dark:text-[#98989d] uppercase tracking-wider">{t.globalSearch}</span>
                     </div>
-                    {searchResults.map(renderGlobalUserCard)}
+                    {searchResults.map((user, idx, arr) => (
+                      <GlobalUserCard key={user.id} user={user} isLast={idx === arr.length - 1} />
+                    ))}
                   </div>
                 )}
                 {filteredChats.length > 0 && (
@@ -811,15 +402,17 @@ export default function ChatsPage() {
                     <div className="px-4 py-2 border-b border-black/[0.06] dark:border-white/[0.06] bg-black/[0.02] dark:bg-white/[0.02]">
                       <span className="text-[11px] font-bold text-[#86868b] dark:text-[#98989d] uppercase tracking-wider">{t.yourChats}</span>
                     </div>
-                    {filteredChats.map(renderChatCard)}
+                    {filteredChats.map((chat, idx, arr) => (
+                      <ChatCard key={'/chat/' + chat.id} chat={chat} isLast={idx === arr.length - 1} currentUserId={currentUserId} lang={lang} t={t} />
+                    ))}
                   </div>
                 )}
 
                 {searchResults.length === 0 && filteredChats.length === 0 && (
-                   <div className="text-center py-24 text-[#86868b] dark:text-[#98989d]">
-                      <Search size={40} className="mx-auto mb-3 opacity-30" />
-                      <p className="text-[15px]">{t.nothingFound}</p>
-                   </div>
+                  <div className="text-center py-24 text-[#86868b] dark:text-[#98989d]">
+                    <Search size={40} className="mx-auto mb-3 opacity-30" />
+                    <p className="text-[15px]">{t.nothingFound}</p>
+                  </div>
                 )}
               </div>
             )}
@@ -827,19 +420,18 @@ export default function ChatsPage() {
         </div>
       ) : (
         <>
-          {/* Главная шапка с большой чистой надписью MESO */}
           <header className="px-4 pt-12 pb-3.5 sticky top-0 z-10 bg-[#f5f5f7]/85 dark:bg-[#161618]/85 backdrop-blur-2xl">
             <div className="flex justify-between items-center relative">
-              <button 
+              <button
                 onClick={() => setIsSidebarOpen(true)}
                 className="w-[38px] h-[38px] shrink-0 rounded-full bg-[#e5e5ea] dark:bg-[#222224] flex items-center justify-center overflow-hidden border border-black/5 dark:border-white/5 active:scale-95 transition-transform shadow-sm"
               >
                 {currentUser?.avatarUrl && currentUser.avatarUrl.length > 5 ? (
-                  <img 
-                    src={currentUser.avatarUrl} 
-                    alt="Avatar" 
-                    className="w-full h-full object-cover" 
-                    onError={(e) => { e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.displayName || 'U')}&background=333336&color=f5f5f7&size=120`; }} 
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt="Avatar"
+                    className="w-full h-full object-cover"
+                    onError={(e) => { e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.displayName || 'U')}&background=333336&color=f5f5f7&size=120`; }}
                   />
                 ) : (
                   <span className="text-[#1d1d1f] dark:text-[#f5f5f7] font-semibold text-[15px]">
@@ -852,7 +444,7 @@ export default function ChatsPage() {
                 MESO
               </h1>
 
-              <button 
+              <button
                 onClick={() => setIsSearchOpen(true)}
                 className="w-[38px] h-[38px] shrink-0 rounded-full bg-white/60 dark:bg-[#222224]/60 border border-black/5 dark:border-white/5 flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform"
               >
@@ -861,11 +453,12 @@ export default function ChatsPage() {
             </div>
           </header>
 
-          {/* Список чатов: без боковых отступов, закругленный сверху и снизу, с линиями во всю ширину */}
           <main className="flex-1 overflow-y-auto pb-6">
             {filteredChats.length > 0 ? (
               <div className="w-full bg-white dark:bg-[#222224] rounded-[28px] shadow-[0_4px_24px_rgba(0,0,0,0.03)] dark:shadow-none overflow-hidden flex flex-col border-y border-black/[0.06] dark:border-white/[0.06]">
-                {filteredChats.map(renderChatCard)}
+                {filteredChats.map((chat, idx, arr) => (
+                  <ChatCard key={'/chat/' + chat.id} chat={chat} isLast={idx === arr.length - 1} currentUserId={currentUserId} lang={lang} t={t} />
+                ))}
               </div>
             ) : (
               <div className="text-center py-28 text-[#86868b] dark:text-[#98989d]">
@@ -875,7 +468,6 @@ export default function ChatsPage() {
             )}
           </main>
 
-          {/* Два независимых матовых пузыря на расстоянии друг от друга */}
           <nav className="border-t border-black/[0.06] dark:border-white/[0.06] px-6 pt-3 pb-6 bg-white/70 dark:bg-[#161618]/70 backdrop-blur-2xl z-20">
             <div className="max-w-[310px] mx-auto flex items-center justify-center gap-5">
               <Link href="/">
@@ -884,124 +476,48 @@ export default function ChatsPage() {
                   <span className="text-[13px] font-semibold tracking-tight">{t.chats}</span>
                 </a>
               </Link>
-               {showWallTab && (
-                 <Link href="/wall">
-                   <a className="flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-white/55 dark:bg-[#222224]/75 text-[#86868b] dark:text-[#98989d] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] border border-black/[0.05] dark:border-white/[0.06] backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)] transition-all duration-300 ease-out active:scale-90">
-                     <Users size={19} strokeWidth={1.8} />
-                     <span className="text-[13px] font-medium tracking-tight">{t.wall}</span>
-                   </a>
-                 </Link>
-               )}
+              {showWallTab && (
+                <Link href="/wall">
+                  <a className="flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-white/55 dark:bg-[#222224]/75 text-[#86868b] dark:text-[#98989d] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] border border-black/[0.05] dark:border-white/[0.06] backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)] transition-all duration-300 ease-out active:scale-90">
+                    <Users size={19} strokeWidth={1.8} />
+                    <span className="text-[13px] font-medium tracking-tight">{t.wall}</span>
+                  </a>
+                </Link>
+              )}
             </div>
           </nav>
         </>
       )}
 
-      {/* Модальное окно создания Группы или Канала */}
-      {modalType && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-5 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setModalType(null)}>
-          <div className="bg-[#f5f5f7] dark:bg-[#1c1c1e] rounded-[24px] w-full max-w-sm p-6 shadow-2xl border border-black/5 dark:border-white/5" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-between items-center mb-5">
-              <h3 className="text-[18px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7] tracking-tight">
-                {modalType === 'group' ? t.createGroup : t.createChannel}
-              </h3>
-              <button onClick={() => setModalType(null)} className="p-1 text-[#86868b] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] rounded-full transition-colors">
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateGroupOrChannel} className="flex flex-col gap-4">
-              <div className="flex justify-center my-1">
-                <div 
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-[84px] h-[84px] rounded-full bg-white dark:bg-[#2c2c2e] border border-black/5 dark:border-white/5 flex items-center justify-center overflow-hidden cursor-pointer relative active:scale-95 transition-transform shadow-sm"
-                >
-                  {modalAvatarUrl ? (
-                    <img src={modalAvatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-                  ) : (
-                    <Camera size={28} className="text-[#86868b] dark:text-[#98989d]" />
-                  )}
-                  {isUploadingModalAvatar && (
-                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                      <Loader2 size={22} className="text-white animate-spin" />
-                    </div>
-                  )}
-                </div>
-                <input type="file" accept="image/*" ref={fileInputRef} className="hidden" onChange={handleAvatarUpload} />
-              </div>
-
-              <div className="bg-white dark:bg-[#2c2c2e] rounded-[16px] overflow-hidden border border-black/5 dark:border-white/5">
-                <input
-                  autoFocus
-                  type="text"
-                  placeholder={modalType === 'group' ? t.groupName : t.channelName}
-                  value={modalType === 'group' ? groupName : channelName}
-                  onChange={(e) => modalType === 'group' ? setGroupName(e.target.value) : setChannelName(e.target.value)}
-                  className="w-full bg-transparent border-b border-black/5 dark:border-white/5 px-4 py-3.5 text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] outline-none"
-                />
-                <textarea
-                  rows={3}
-                  placeholder={modalType === 'group' ? t.descPlaceholderGroup : t.descPlaceholderChannel}
-                  value={channelDesc}
-                  onChange={(e) => setChannelDesc(e.target.value)}
-                  className="w-full bg-transparent px-4 py-3 text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] outline-none resize-none"
-                />
-              </div>
-
-              <div className="flex gap-2.5 mt-1">
-                <button
-                  type="button"
-                  onClick={() => setModalType(null)}
-                  className="flex-1 py-3.5 bg-[#e5e5ea] dark:bg-[#2c2c2e] text-[#1d1d1f] dark:text-[#f5f5f7] font-semibold rounded-[16px] transition-transform active:scale-95 text-[15px]"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingChat || isUploadingModalAvatar || !(modalType === 'group' ? groupName.trim() : channelName.trim())}
-                  className="flex-1 py-3.5 bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] font-semibold rounded-[16px] transition-transform active:scale-95 flex items-center justify-center disabled:opacity-50 text-[15px]"
-                >
-                  {isCreatingChat ? <Loader2 size={18} className="animate-spin" /> : t.create}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Модальное окно добавления аккаунта */}
-      {showAddAccountModal && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-5 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setShowAddAccountModal(false)}>
-          <div className="bg-[#f5f5f7] dark:bg-[#1c1c1e] rounded-[24px] w-full max-w-sm p-6 shadow-2xl border border-black/5 dark:border-white/5" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-between items-center mb-5">
-              <h3 className="text-[18px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7] tracking-tight">
-                {isLoginMode ? t.loginAcc : t.newAcc}
-              </h3>
-              <button onClick={() => setShowAddAccountModal(false)} className="p-1 text-[#86868b] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] rounded-full transition-colors">
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="flex bg-[#e5e5ea] dark:bg-[#2c2c2e] rounded-[12px] p-1 mb-5">
-               <button type="button" onClick={() => setIsLoginMode(true)} className={`flex-1 py-2 text-[14px] font-medium rounded-[10px] transition-colors ${isLoginMode ? 'bg-white dark:bg-[#1c1c1e] shadow-sm text-[#1d1d1f] dark:text-[#f5f5f7]' : 'text-[#86868b] dark:text-[#98989d]'}`}>{t.login}</button>
-               <button type="button" onClick={() => setIsLoginMode(false)} className={`flex-1 py-2 text-[14px] font-medium rounded-[10px] transition-colors ${!isLoginMode ? 'bg-white dark:bg-[#1c1c1e] shadow-sm text-[#1d1d1f] dark:text-[#f5f5f7]' : 'text-[#86868b] dark:text-[#98989d]'}`}>{t.create}</button>
-            </div>
-
-            <form onSubmit={handleAddAccountSubmit} className="space-y-4">
-              <div className="bg-white dark:bg-[#2c2c2e] rounded-[16px] overflow-hidden shadow-sm border border-black/5 dark:border-white/5">
-                {!isLoginMode && (
-                  <input type="text" placeholder={t.namePlaceholder} value={newName} onChange={e => setNewName(e.target.value)} className="w-full bg-transparent border-b border-black/5 dark:border-white/5 px-4 py-3.5 text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] outline-none transition-colors" />
-                )}
-                <input type="text" placeholder={t.usernamePlaceholder} value={newUsername} onChange={e => setNewUsername(e.target.value)} className="w-full bg-transparent border-b border-black/5 dark:border-white/5 px-4 py-3.5 text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] outline-none transition-colors" />
-                <input type="password" placeholder={t.passwordPlaceholder} value={newPassword} onChange={e => setNewPassword(e.target.value)} className="w-full bg-transparent px-4 py-3.5 text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] outline-none transition-colors" />
-              </div>
-              <button type="submit" disabled={isAddingAccount} className="w-full py-3.5 bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] font-semibold rounded-[16px] transition-transform active:scale-95 mt-2 flex items-center justify-center h-12 shadow-sm">
-                {isAddingAccount ? <Loader2 size={18} className="animate-spin" /> : (isLoginMode ? t.login : t.continue)}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <ChatsModals
+        t={t}
+        modalType={modalType}
+        setModalType={setModalType}
+        groupName={groupName}
+        setGroupName={setGroupName}
+        channelName={channelName}
+        setChannelName={setChannelName}
+        channelDesc={channelDesc}
+        setChannelDesc={setChannelDesc}
+        modalAvatarUrl={modalAvatarUrl}
+        isUploadingModalAvatar={isUploadingModalAvatar}
+        isCreatingChat={isCreatingChat}
+        fileInputRef={fileInputRef}
+        handleAvatarUpload={handleAvatarUpload}
+        handleCreateGroupOrChannel={handleCreateGroupOrChannel}
+        showAddAccountModal={showAddAccountModal}
+        setShowAddAccountModal={setShowAddAccountModal}
+        isLoginMode={isLoginMode}
+        setIsLoginMode={setIsLoginMode}
+        newName={newName}
+        setNewName={setNewName}
+        newUsername={newUsername}
+        setNewUsername={setNewUsername}
+        newPassword={newPassword}
+        setNewPassword={setNewPassword}
+        isAddingAccount={isAddingAccount}
+        handleAddAccountSubmit={handleAddAccountSubmit}
+      />
     </div>
   );
-                                                  }
+}
