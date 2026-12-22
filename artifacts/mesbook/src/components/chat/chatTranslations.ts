@@ -1,0 +1,41 @@
+export const translations = {
+  ru: {
+    saved: "Избранное", companion: "Собеседник", attachment: "Вложение", photo: "Фотография",
+    voiceMsg: "Голосовое сообщение", videoMsg: "Видеосообщение", file: "Файл", link: "Ссылка",
+    info: "Информация", name: "Название", desc: "Описание", bio: "О себе", channel: "Канал",
+    personalChannel: "Личный Канал", birthday: "День рождения", online: "в сети", group: "Группа",
+    subs: ['подписчик', 'подписчика', 'подписчиков'], members: ['участник', 'участника', 'участников'],
+    onlineCount: "в сети", subscribe: "Подписаться", joinGroup: "Вступить в группу",
+    mute: "Убрать звук", unmute: "Включить звук", reply: "Ответ", editing: "Редактирование",
+    edited: "изменено", messagePlaceholder: "Сообщение", commentPlaceholder: "Комментарий...",
+    deleteConfirm: "Удалить сообщение?", comments: "Комментарии", noComments: "Пока нет комментариев",
+    commentsCount: ['комментарий', 'комментария', 'комментариев'], isTyping: "печатает...",
+    areTyping: "печатают...", replyAction: "Ответить", copy: "Копировать", editAction: "Изменить",
+    deleteAction: "Удалить", cancel: "ОТМЕНА", pin: "Закрепить", unpin: "Открепить",
+    forward: "Переслать", pinnedMsg: "Закреплённое сообщение", forwardTitle: "Переслать в...",
+    makeAdmin: "Сделать админом", dismissAdmin: "Разжаловать", deleteChat: "Удалить чат",
+    leaveChat: "Покинуть чат", forwardedFrom: "Переслано от", writeBtn: "Написать",
+    muteBtn: "Звук", leaveBtn: "Leave", mediaTab: "Медиа", membersTab: "Members", filesTab: "Файлы", linksTab: "Ссылки",
+    sendMedia: "Мои заметки", addCaption: "Добавить подпись...", block: "Заблокировать", unblock: "Разблокировать",
+    searchMsgs: "Поиск сообщений", searchDate: "Поиск по дате", changeWallpaper: "Обои чата"
+  },
+  en: {
+    saved: "Saved Messages", companion: "Companion", attachment: "Attachment", photo: "Photo",
+    voiceMsg: "Voice message", videoMsg: "Video message", file: "File", link: "Link",
+    info: "Info", name: "Name", desc: "Description", bio: "Bio", channel: "Channel",
+    personalChannel: "Personal Channel", birthday: "Birthday", online: "online", group: "Group",
+    subs: ['subscriber', 'subscribers'], members: ['member', 'members'], onlineCount: "online",
+    subscribe: "Subscribe", joinGroup: "Join Group", mute: "Mute", unmute: "Unmute",
+    reply: "Reply", editing: "Edit Message", edited: "edited", messagePlaceholder: "Message",
+    commentPlaceholder: "Comment...", deleteConfirm: "Delete message?", comments: "Comments",
+    noComments: "No comments yet", commentsCount: ['comment', 'comments', 'comments'],
+    isTyping: "is typing...", areTyping: "are typing...", replyAction: "Reply", copy: "Copy",
+    editAction: "Edit", deleteAction: "Delete", cancel: "CANCEL", pin: "Pin", unpin: "Unpin",
+    forward: "Forward", pinnedMsg: "Pinned Message", forwardTitle: "Forward to...",
+    makeAdmin: "Make Admin", dismissAdmin: "Dismiss Admin", deleteChat: "Delete Chat",
+    leaveChat: "Leave Chat", forwardedFrom: "Forwarded from", writeBtn: "Write",
+    muteBtn: "Mute", leaveBtn: "Leave", mediaTab: "Media", membersTab: "Members", filesTab: "Files", linksTab: "Links",
+    sendMedia: "Send Media", addCaption: "Add a caption...", block: "Block", unblock: "Unblock",
+    searchMsgs: "Search", searchDate: "Search by date", changeWallpaper: "Wallpaper"
+  }
+};
