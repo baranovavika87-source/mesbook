@@ -1,263 +1,46 @@
-import { useState, useRef, useEffect } from 'react';
-import { useRoute, Link, useLocation } from 'wouter';
-import { ArrowLeft, Trash2, Edit2, Loader2, Check, X, Paperclip, Bookmark, Camera, ChevronRight, Download, MessageSquare, MessageCircle, Copy, Reply, Mic, Square, Play, RefreshCw, ArrowUp, Pin, Forward, LogOut, Bell, BellOff, Send, Clock, MoreVertical, Image as ImageIcon, File as FileIcon, Link as LinkIcon, Plus, Search, ChevronUp, ChevronDown, Calendar } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { useRoute, useLocation } from 'wouter';
+import {
+  Trash2,
+  Loader2,
+  Check,
+  X,
+  Paperclip,
+  Camera,
+  ChevronRight,
+  MessageCircle,
+  Reply,
+  Mic,
+  RefreshCw,
+  ArrowUp,
+  Forward,
+  Clock,
+  File as FileIcon
+} from 'lucide-react';
 import { io } from 'socket.io-client';
 import { saveSecureData, loadSecureData } from '../cryptoDB';
+import { translations } from '../components/chat/chatTranslations';
+import {
+  NL,
+  DOUBLE_NL,
+  getUserId,
+  uploadWithProgress,
+  formatSecTimer,
+  declOfNum,
+  formatLastSeen,
+  isMsgRead,
+  formatMsTime,
+  stripQuotedPrefix,
+  parseContent
+} from '../components/chat/chatUtils';
+import { VoicePlayer } from '../components/chat/VoicePlayer';
+import { ChatHeader } from '../components/chat/ChatHeader';
+import { PinnedBar } from '../components/chat/PinnedBar';
+import { ChatModals } from '../components/chat/ChatModals';
+import { ChatProfileModal } from '../components/chat/ChatProfileModal';
+import { ChatCommentsModal } from '../components/chat/ChatCommentsModal';
 
 let socket: any = null;
-const NL = String.fromCharCode(10);
-const CR = String.fromCharCode(13);
-const DOUBLE_NL = NL + NL;
-
-const getUserId = () => {
-  try { const u = JSON.parse(localStorage.getItem('mesbook_user') || '{}'); return u.id || u.userId || u._id || 1; } catch (e) { return 1; }
-};
-
-const FAST_REACTIONS = ['❤️', '👍', '🔥', '😂', '😢'];
-
-// ЗАГРУЗКА С РЕАЛЬНЫМ ПРОГРЕССОМ 0-100% И ОТМЕНОЙ КАК В TELEGRAM
-const uploadWithProgress = (
-  formData: FormData,
-  resourceType: 'auto' | 'video' | 'raw',
-  onProgress: (pct: number) => void,
-  onCancelRef?: (abortFn: () => void) => void
-): Promise<any> => {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `https://api.cloudinary.com/v1_1/wrwmuyjl/${resourceType}/upload`);
-    if (onCancelRef) onCancelRef(() => xhr.abort());
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.max(5, Math.round((e.loaded / e.total) * 100)));
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try { resolve(JSON.parse(xhr.responseText)); } catch (err) { reject(err); }
-      } else reject(new Error('Upload error'));
-    };
-    xhr.onerror = () => reject(new Error('Network error'));
-    xhr.onabort = () => reject(new Error('Aborted'));
-    xhr.send(formData);
-  });
-};
-
-const formatSecTimer = (sec: number | null | undefined) => {
-  if (!sec || isNaN(sec) || !isFinite(sec)) return "00:01";
-  const m = Math.floor(sec / 60);
-  const s = Math.max(1, Math.floor(sec % 60));
-  return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-};
-
-const translations = {
-  ru: {
-    saved: "Избранное", companion: "Собеседник", attachment: "Вложение", photo: "Фотография",
-    voiceMsg: "Голосовое сообщение", videoMsg: "Видеосообщение", file: "Файл", link: "Ссылка",
-    info: "Информация", name: "Название", desc: "Описание", bio: "О себе", channel: "Канал",
-    personalChannel: "Личный Канал", birthday: "День рождения", online: "в сети", group: "Группа",
-    subs: ['подписчик', 'подписчика', 'подписчиков'], members: ['участник', 'участника', 'участников'],
-    onlineCount: "в сети", subscribe: "Подписаться", joinGroup: "Вступить в группу",
-    mute: "Убрать звук", unmute: "Включить звук", reply: "Ответ", editing: "Редактирование",
-    edited: "изменено", messagePlaceholder: "Сообщение", commentPlaceholder: "Комментарий...",
-    deleteConfirm: "Удалить сообщение?", comments: "Комментарии", noComments: "Пока нет комментариев",
-    commentsCount: ['комментарий', 'комментария', 'комментариев'], isTyping: "печатает...",
-    areTyping: "печатают...", replyAction: "Ответить", copy: "Копировать", editAction: "Изменить",
-    deleteAction: "Удалить", cancel: "ОТМЕНА", pin: "Закрепить", unpin: "Открепить",
-    forward: "Переслать", pinnedMsg: "Закреплённое сообщение", forwardTitle: "Переслать в...",
-    makeAdmin: "Сделать админом", dismissAdmin: "Разжаловать", deleteChat: "Удалить чат",
-    leaveChat: "Покинуть чат", forwardedFrom: "Переслано от", writeBtn: "Написать",
-    muteBtn: "Звук", leaveBtn: "Leave", mediaTab: "Медиа", membersTab: "Members", filesTab: "Файлы", linksTab: "Ссылки",
-    sendMedia: "Мои заметки", addCaption: "Добавить подпись...", block: "Заблокировать", unblock: "Разблокировать",
-    searchMsgs: "Поиск сообщений", searchDate: "Поиск по дате", changeWallpaper: "Обои чата"
-  },
-  en: {
-    saved: "Saved Messages", companion: "Companion", attachment: "Attachment", photo: "Photo",
-    voiceMsg: "Voice message", videoMsg: "Video message", file: "File", link: "Link",
-    info: "Info", name: "Name", desc: "Description", bio: "Bio", channel: "Channel",
-    personalChannel: "Personal Channel", birthday: "Birthday", online: "online", group: "Group",
-    subs: ['subscriber', 'subscribers'], members: ['member', 'members'], onlineCount: "online",
-    subscribe: "Subscribe", joinGroup: "Join Group", mute: "Mute", unmute: "Unmute",
-    reply: "Reply", editing: "Edit Message", edited: "edited", messagePlaceholder: "Message",
-    commentPlaceholder: "Comment...", deleteConfirm: "Delete message?", comments: "Comments",
-    noComments: "No comments yet", commentsCount: ['comment', 'comments', 'comments'],
-    isTyping: "is typing...", areTyping: "are typing...", replyAction: "Reply", copy: "Copy",
-    editAction: "Edit", deleteAction: "Delete", cancel: "CANCEL", pin: "Pin", unpin: "Unpin",
-    forward: "Forward", pinnedMsg: "Pinned Message", forwardTitle: "Forward to...",
-    makeAdmin: "Make Admin", dismissAdmin: "Dismiss Admin", deleteChat: "Delete Chat",
-    leaveChat: "Leave Chat", forwardedFrom: "Forwarded from", writeBtn: "Write",
-    muteBtn: "Mute", leaveBtn: "Leave", mediaTab: "Media", membersTab: "Members", filesTab: "Files", linksTab: "Links",
-    sendMedia: "Send Media", addCaption: "Add a caption...", block: "Block", unblock: "Unblock",
-    searchMsgs: "Search", searchDate: "Search by date", changeWallpaper: "Wallpaper"
-  }
-};
-
-function declOfNum(n: number, text_forms: string[], lang: 'ru' | 'en') {
-  n = Math.abs(n) % 100;
-  if (lang === 'en') return n === 1 ? text_forms[0] : text_forms[1];
-  const n1 = n % 10;
-  if (n > 10 && n < 20) return text_forms[2];
-  if (n1 > 1 && n1 < 5) return text_forms[1];
-  if (n1 === 1) return text_forms[0];
-  return text_forms[2];
-}
-
-const formatLastSeen = (timestamp: number, lang: 'ru' | 'en') => {
-  if (!timestamp) return lang === 'ru' ? 'был(а) недавно' : 'last seen recently';
-  const date = new Date(timestamp);
-  const now = new Date();
-  const isToday = date.getDate() === now.getDate() && date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const isYesterday = date.getDate() === yesterday.getDate() && date.getMonth() === yesterday.getMonth() && date.getFullYear() === yesterday.getFullYear();
-  const timeStr = date.toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'en-US', { hour: '2-digit', minute: '2-digit' });
-  if (isToday) return lang === 'ru' ? `был(а) в ${timeStr}` : `last seen today at ${timeStr}`;
-  if (isYesterday) return lang === 'ru' ? `был(а) вчера в ${timeStr}` : `last seen yesterday at ${timeStr}`;
-  let dateStr = date.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'long' });
-  if (lang === 'ru') dateStr = dateStr.replace('.', '');
-  return lang === 'ru' ? `был(а) ${dateStr} в ${timeStr}` : `last seen ${dateStr} at ${timeStr}`;
-};
-
-const isMsgRead = (msg: any, isSavedChat: boolean) => {
-  if (isSavedChat) return true;
-  if (!msg) return false;
-  return msg.read === true || msg.read === 1 || msg.read === '1' || msg.isRead === true || msg.isRead === 1 || msg.isRead === '1' || msg.status === 'read' || msg.viewed === true;
-};
-
-const formatMsTime = (ms: number) => {
-  const totalSeconds = Math.floor(ms / 1000);
-  const m = Math.floor(totalSeconds / 60);
-  const s = totalSeconds % 60;
-  const milliseconds = Math.floor((ms % 1000) / 10);
-  return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s},${milliseconds < 10 ? '0' : ''}${milliseconds}`;
-};
-
-const stripQuotedPrefix = (raw: string) => {
-  if (!raw || typeof raw !== 'string') return '';
-  const normalized = raw.split(CR).join('');
-  if (normalized.startsWith('> ')) {
-    const parts = normalized.split(DOUBLE_NL);
-    return parts.slice(1).join(DOUBLE_NL);
-  }
-  return normalized;
-};
-
-const isMediaUrl = (word: string) => {
-  const lower = word.toLowerCase();
-  if (!lower.startsWith('http://') && !lower.startsWith('https://')) return false;
-  return lower.includes('cloudinary.com') || lower.includes('/upload/') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.webp') || lower.endsWith('.gif') || lower.endsWith('.mp4') || lower.endsWith('.webm') || lower.endsWith('.mov');
-};
-
-const VoicePlayer = ({ url, isMe, timeStr, readStatus, isSaved, fixedDuration, isSending, isUploading, uploadProgress = 15, onCancel }: any) => {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [duration, setDuration] = useState(fixedDuration || 0);
-
-  const isLoading = Boolean(isUploading) || url === 'loading';
-  const circumference = 113.1;
-  const strokeOffset = circumference - (circumference * Math.min(100, Math.max(8, uploadProgress))) / 100;
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || url === 'loading') return;
-    const updateProgress = () => {
-      const currentDur = fixedDuration || audio.duration;
-      if (currentDur && isFinite(currentDur)) setProgress((audio.currentTime / currentDur) * 100);
-    };
-    const onEnd = () => { setIsPlaying(false); setProgress(0); };
-    const onLoadedMetadata = () => {
-      if (fixedDuration) return;
-      if (audio.duration === Infinity) {
-        audio.currentTime = 1e10;
-        audio.addEventListener('seeked', function onLoadSeek() {
-          audio.currentTime = 0; setDuration(audio.duration);
-          audio.removeEventListener('seeked', onLoadSeek);
-        });
-      } else setDuration(audio.duration);
-    };
-    audio.addEventListener('timeupdate', updateProgress);
-    audio.addEventListener('ended', onEnd);
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    return () => {
-      audio.removeEventListener('timeupdate', updateProgress);
-      audio.removeEventListener('ended', onEnd);
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-    };
-  }, [fixedDuration, url]);
-
-  const togglePlay = (e: any) => {
-    e.stopPropagation();
-    if (isLoading) {
-      if (onCancel) onCancel();
-      return;
-    }
-    if (audioRef.current) {
-      if (isPlaying) audioRef.current.pause(); else audioRef.current.play();
-      setIsPlaying(!isPlaying);
-    }
-  };
-
-  const bars = [2, 4, 3, 5, 7, 8, 6, 4, 5, 3, 2, 4, 6, 5, 7, 8, 6, 4, 2, 3, 5, 4, 2];
-
-  return (
-    <div className="flex items-center gap-3 px-3 py-2 w-[264px] relative">
-      <button
-        onClick={togglePlay}
-        className={`w-11 h-11 shrink-0 rounded-full flex items-center justify-center transition-transform active:scale-95 relative ${
-          isMe ? 'bg-white dark:bg-[#161618] text-[#1d1d1f] dark:text-[#f5f5f7]' : 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f]'
-        }`}
-      >
-        {isLoading ? (
-          <>
-            <svg className="absolute inset-0 w-11 h-11 -rotate-90 pointer-events-none" viewBox="0 0 44 44">
-              <circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" strokeWidth="2.5" className="opacity-20" />
-              <circle
-                cx="22" cy="22" r="18" fill="none" stroke="currentColor" strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeOffset}
-                className="transition-all duration-200"
-              />
-            </svg>
-            <X size={18} strokeWidth={2.5} className="relative z-10" />
-          </>
-        ) : isPlaying ? (
-          <Square size={16} fill="currentColor" />
-        ) : (
-          <Play size={18} fill="currentColor" className="ml-1" />
-        )}
-      </button>
-
-      <div className="flex-1 flex flex-col justify-center">
-        <div className="flex items-end gap-[2px] h-6 w-full mt-1">
-          {bars.map((h, i) => (
-            <div
-              key={i}
-              className={`w-[2.5px] rounded-full ${isMe ? 'bg-white/90 dark:bg-black/90' : 'bg-black/80 dark:bg-white/80'}`}
-              style={{
-                height: `${(h / 8) * 100}%`,
-                opacity: isLoading ? (uploadProgress > (i / bars.length) * 100 ? 0.85 : 0.3) : (progress > (i / bars.length) * 100 ? 1 : 0.4)
-              }}
-            />
-          ))}
-        </div>
-        <div className="flex justify-between items-center text-[11px] mt-1.5 font-medium opacity-80">
-          <span className="flex items-center gap-1">
-            {formatSecTimer(isPlaying ? audioRef.current?.currentTime || 0 : (fixedDuration || duration))}
-            {(isLoading || isSending) && <span className="text-[14px] leading-none">•</span>}
-          </span>
-          <div className="flex items-center gap-1">
-            <span>{timeStr}</span>
-            {isMe && (
-              (isLoading || isSending)
-                ? <Clock size={11} strokeWidth={2.5} />
-                : <div className="flex -space-x-1"><Check size={11} strokeWidth={2.5} />{(readStatus || isSaved) && <Check size={11} strokeWidth={2.5} />}</div>
-            )}
-          </div>
-        </div>
-      </div>
-      {url && url !== 'loading' && <audio ref={audioRef} src={url} preload="metadata" className="hidden" />}
-    </div>
-  );
-};
 
 export default function ChatPage() {
   const [, params] = useRoute('/chat/:chatId');
@@ -312,7 +95,7 @@ export default function ChatPage() {
   };
 
   const wallpaperStorageKey = `mesbook_wallpaper_${currentUserId}_${chatId}`;
- 
+
   useEffect(() => {
     const savedSize = Number(localStorage.getItem('mesbook_text_size')) || 16;
     const savedWallpaper = localStorage.getItem(wallpaperStorageKey) || '';
@@ -626,7 +409,7 @@ export default function ChatPage() {
   const drawFrameRef = useRef<number>();
 
   const [expandedVideoMsgId, setExpandedVideoMsgId] = useState<number | null>(null);
-  const [uploadingMsgId, setUploadingMsgId] = useState<number | null>(null);
+  const [, setUploadingMsgId] = useState<number | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -654,8 +437,8 @@ export default function ChatPage() {
 
   const savedName = typeof window !== 'undefined' ? sessionStorage.getItem('chat_name_' + chatId) : null;
   const displayName = isSavedChat ? t.saved : (chatInfo?.participant?.displayName || chatInfo?.name || savedName || t.companion);
-  const isChannel = chatInfo?.participant?.isChannel;
-  const isGroup = chatInfo?.participant?.isGroup && !isChannel;
+  const isChannel = Boolean(chatInfo?.participant?.isChannel);
+  const isGroup = Boolean(chatInfo?.participant?.isGroup && !isChannel);
 
   useEffect(() => {
     setProfileTab(isGroup && !isChannel ? 'members' : 'media');
@@ -709,7 +492,7 @@ export default function ChatPage() {
     }
   }, [chatId]);
 
-  const loadComments = async (targetChatId: number, messageId: number) => {
+  const loadComments = async (targetChatId: any, messageId: number) => {
     try {
       const commRes = await fetch(`/api/chats/${targetChatId}/messages/${messageId}/comments`, { headers: { 'Authorization': 'Bearer ' + currentUserId } });
       if (commRes.ok) setThreadComments(await commRes.json());
@@ -1219,10 +1002,6 @@ export default function ChatPage() {
     } catch (e) {}
   };
 
-  const leaveOrDeleteChat = async () => {
-    setIsDeleteModalOpen(true);
-  };
-
   const toggleReaction = async (msgId: number, reaction: string, isComment = false) => {
     setContextMenu(null);
     const updateFn = (item: any) => {
@@ -1309,11 +1088,12 @@ export default function ChatPage() {
     }
 
     return { users: resolved.slice(0, 3), count };
-    };
+  };
+
   const deleteMessage = async (msgId: number, isComment = false) => {
     try {
       setDeletingIds(prev => new Set(prev).add(msgId));
-      
+
       setTimeout(async () => {
         try {
           if (isSavedChat && !isComment) {
@@ -1422,112 +1202,6 @@ export default function ChatPage() {
     setIsSavingChat(false);
   };
 
-  const parseContent = (rawText: any) => {
-    if (!rawText || typeof rawText !== 'string') {
-      return { text: '', quotedText: null, replyAuthor: null, replyBody: null, forwardedFrom: null, mediaUrls: [], hasMedia: false, hasText: false, isVideo: false, voiceUrl: null, videoNoteUrl: null, fixedDuration: null, fileData: null };
-    }
-    let text = rawText.split(CR).join('');
-    let quotedText: string | null = null;
-    let replyAuthor: string | null = null;
-    let replyBody: string | null = null;
-    let forwardedFrom: string | null = null;
-
-    if (text.startsWith('> ')) {
-      const parts = text.split(DOUBLE_NL);
-      if (parts.length > 0) {
-        const headerRaw = parts[0].slice(2).trim();
-        text = parts.slice(1).join(DOUBLE_NL).trim();
-        if (headerRaw.startsWith('Переслано от ')) {
-          forwardedFrom = headerRaw.slice('Переслано от '.length).trim();
-        } else if (headerRaw.startsWith('Forwarded from ')) {
-          forwardedFrom = headerRaw.slice('Forwarded from '.length).trim();
-        } else {
-          quotedText = headerRaw;
-          const colonIdx = headerRaw.indexOf(': ');
-          if (colonIdx > 0 && colonIdx < 35) {
-            replyAuthor = headerRaw.slice(0, colonIdx).trim();
-            replyBody = headerRaw.slice(colonIdx + 2).trim();
-          } else {
-            replyBody = headerRaw;
-          }
-        }
-      }
-    }
-
-    let voiceUrl: string | null = null;
-    let videoNoteUrl: string | null = null;
-    let fixedDuration: number | null = null;
-    let fileData: { url: string; name: string; size: string } | null = null;
-    const mediaUrls: string[] = [];
-
-    try {
-      const lines = text.split(NL);
-      const cleanLines: string[] = [];
-
-      for (const line of lines) {
-        const trimmedLine = line.trim();
-        if (trimmedLine.startsWith('[FILE] ')) {
-          const rawFile = trimmedLine.slice(7).trim();
-          const [fUrl, fName, fSize] = rawFile.split('|');
-          if (fUrl) fileData = { url: fUrl, name: fName || 'Документ', size: fSize || '' };
-          continue;
-        }
-
-        const words = line.split(' ');
-        const cleanWords: string[] = [];
-        let expectVoice = false;
-        let expectVideoNote = false;
-
-        for (const word of words) {
-          const trimmed = word.trim();
-          if (!trimmed) continue;
-
-          if (trimmed === '[VOICE]') { expectVoice = true; continue; }
-          if (trimmed === '[VIDEO_NOTE]') { expectVideoNote = true; continue; }
-          if (trimmed === '[MEDIA]' || trimmed === '[media]' || trimmed === '[]') continue;
-
-          if (trimmed.startsWith('D:') && trimmed.length <= 8) {
-            const dVal = parseFloat(trimmed.slice(2));
-            if (!isNaN(dVal)) fixedDuration = dVal;
-            continue;
-          }
-
-          if (expectVoice && (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('blob:') || trimmed === 'loading')) {
-            voiceUrl = trimmed; expectVoice = false; continue;
-          }
-          if (expectVideoNote && (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('blob:') || trimmed === 'loading')) {
-            videoNoteUrl = trimmed; expectVideoNote = false; continue;
-          }
-
-          if (trimmed.startsWith('[MEDIA]http')) {
-            const u = trimmed.slice(7).trim();
-            if (u && !mediaUrls.includes(u)) mediaUrls.push(u);
-            continue;
-          }
-
-          if (isMediaUrl(trimmed)) {
-            if (!mediaUrls.includes(trimmed)) mediaUrls.push(trimmed);
-            continue;
-          }
-
-          cleanWords.push(word);
-        }
-
-        const joined = cleanWords.join(' ').trim();
-        if (joined) cleanLines.push(joined);
-      }
-
-      text = cleanLines.join(NL).trim();
-    } catch (e) {}
-
-    const hasMedia = mediaUrls.length > 0;
-    const hasText = Boolean(text) || Boolean(quotedText) || Boolean(forwardedFrom);
-    const firstUrl = mediaUrls[0] ? mediaUrls[0].toLowerCase() : '';
-    const isVideo = hasMedia && (firstUrl.endsWith('.mp4') || firstUrl.endsWith('.webm') || firstUrl.endsWith('.mov') || firstUrl.endsWith('.ogg') || firstUrl.includes('/video/upload/'));
-
-    return { text, quotedText, replyAuthor, replyBody, forwardedFrom, mediaUrls, hasMedia, hasText, isVideo, voiceUrl, videoNoteUrl, fixedDuration, fileData };
-  };
-
   const getPinnedPreviewText = (pinMsg: any) => {
     if (!pinMsg) return '';
     const parsed = parseContent(pinMsg.content);
@@ -1627,126 +1301,13 @@ export default function ChatPage() {
   const activeThreadContent = activeThread ? parseContent(activeThread.content) : null;
   const safePinIdx = pinnedMessages.length > 0 ? Math.min(activePinnedIndex, pinnedMessages.length - 1) : 0;
   const currentPinnedMsg = pinnedMessages[safePinIdx] || pinnedMessages[0];
-// === КОНЕЦ ПЕРВОЙ ЧАСТИ (СРАЗУ НИЖЕ ВСТАВЛЯЙ ВТОРУЮ ЧАСТЬ) ===
+
   return (
     <div
       className={`flex flex-col h-[100dvh] transition-colors duration-300 relative font-sans overflow-hidden selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20 animate-in slide-in-from-right-8 fade-in duration-300 ease-out ${!wallpaper ? 'bg-[#f5f5f7] dark:bg-[#161618]' : ''}`}
       style={wallpaper ? { background: wallpaper.startsWith('#') ? wallpaper : `url(${wallpaper}) center/cover fixed` } : {}}
       onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setIsProfileMenuOpen(false); setShowFileQuickBtn(false); }}
     >
-      {/* МОДАЛКА МУЛЬТИЗАГРУЗКИ ФОТО С КНОПКОЙ ВЫБОРА ФАЙЛА И НЕОБЯЗАТЕЛЬНОЙ ПОДПИСЬЮ */}
-      {selectedFiles.length > 0 && (
-        <div className="fixed inset-0 z-[400] bg-[#f5f5f7] dark:bg-[#161618] flex flex-col animate-in fade-in duration-200" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between p-4 bg-white/90 dark:bg-[#222224]/90 border-b border-black/5 dark:border-white/5 backdrop-blur-xl absolute top-0 w-full z-10 pt-10">
-            <div className="flex items-center gap-3">
-              <button onClick={() => { setSelectedFiles([]); setMediaPreviews([]); setCurrentPreviewIndex(0); }} className="p-2 text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-95 transition-transform"><ArrowLeft size={24} /></button>
-              <span className="font-semibold text-[18px] text-[#1d1d1f] dark:text-[#f5f5f7]">Выбрано {selectedFiles.length}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => docInputRef.current?.click()} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/5 dark:bg-white/10 text-[13px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-95">
-                <FileIcon size={15} /> {t.file}
-              </button>
-              <button onClick={() => fileInputRef.current?.click()} className="p-2 text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-95"><Plus size={24} /></button>
-            </div>
-          </div>
-
-          <div
-            className="flex-1 flex items-center justify-center p-2 mt-20 mb-32"
-            onTouchStart={(e) => { swipeStartRef.current = e.touches[0].clientX; }}
-            onTouchEnd={handlePreviewSwipe}
-          >
-            {mediaPreviews.length > 0 && (
-              <img src={mediaPreviews[currentPreviewIndex]} className="max-w-full max-h-full object-contain rounded-[12px] shadow-sm" />
-            )}
-          </div>
-
-          <div className="absolute bottom-0 w-full bg-white dark:bg-[#222224] rounded-t-[20px] flex flex-col border-t border-black/5 dark:border-white/5 shadow-2xl">
-            {mediaPreviews.length > 1 && (
-              <div className="p-3 overflow-x-auto flex gap-2 scrollbar-hide border-b border-black/5 dark:border-white/5 px-4">
-                {mediaPreviews.map((src, idx) => (
-                  <div key={idx} onClick={() => setCurrentPreviewIndex(idx)} className={`w-[60px] h-[60px] rounded-[10px] overflow-hidden shrink-0 relative cursor-pointer border-[2px] transition-colors ${idx === currentPreviewIndex ? 'border-[#1d1d1f] dark:border-[#f5f5f7]' : 'border-transparent'}`}>
-                    <img src={src} className="w-full h-full object-cover opacity-80" />
-                    <button
-                      onClick={(e) => { e.stopPropagation(); removeSelectedFile(idx); }}
-                      className="absolute top-1 right-1 w-[18px] h-[18px] bg-white dark:bg-[#222224] rounded-full flex items-center justify-center border border-black/10 shadow-sm"
-                    >
-                      <X size={12} className="text-[#1d1d1f] dark:text-[#f5f5f7]" strokeWidth={2.5} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="p-4 flex items-center gap-3">
-              <input type="text" value={mediaCaption} onChange={e => setMediaCaption(e.target.value)} placeholder={t.addCaption} className="flex-1 bg-[#f5f5f7] dark:bg-[#161618] rounded-full px-4 text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] outline-none placeholder-[#86868b] py-2.5" />
-              <button onClick={handleConfirmMediaUpload} disabled={isUploadingMedia} className="w-[42px] h-[42px] shrink-0 bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] rounded-full flex items-center justify-center active:scale-95 transition-transform disabled:opacity-50">
-                {isUploadingMedia ? <Loader2 size={20} className="animate-spin" /> : <ArrowUp size={22} strokeWidth={2.5} />}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* МОДАЛКА УДАЛЕНИЯ ЧАТА (У СЕБЯ ИЛИ У ОБОИХ) */}
-      {isDeleteModalOpen && (
-        <div className="fixed inset-0 z-[350] bg-black/50 backdrop-blur-xs flex items-center justify-center p-5 animate-in fade-in duration-150" onClick={() => setIsDeleteModalOpen(false)}>
-          <div className="bg-white dark:bg-[#222224] rounded-[22px] w-full max-w-xs p-5 shadow-2xl border border-black/5 dark:border-white/5 flex flex-col gap-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-[17px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7]">{isGroupOrChannel ? t.leaveChat : t.deleteChat}?</h3>
-            {!isGroupOrChannel && !isSavedChat && (
-              <label className="flex items-center gap-3 cursor-pointer select-none text-[14px] text-[#1d1d1f] dark:text-[#f5f5f7]">
-                <input type="checkbox" checked={deleteForBoth} onChange={e => setDeleteForBoth(e.target.checked)} className="w-4 h-4 accent-[#1d1d1f] dark:accent-[#f5f5f7] rounded" />
-                <span>Также удалить для {displayName}</span>
-              </label>
-            )}
-            <div className="flex justify-end gap-2 mt-1">
-              <button onClick={() => setIsDeleteModalOpen(false)} className="px-4 py-2 rounded-[12px] text-[14px] font-semibold text-[#86868b] active:scale-95">{t.cancel}</button>
-              <button onClick={confirmDeleteChatAction} className="px-4 py-2 rounded-[12px] text-[14px] font-semibold bg-[#ff3b30] text-white active:scale-95">{t.deleteAction}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* МОДАЛКА ПОИСКА ПО ДАТЕ */}
-      {isDateModalOpen && (
-        <div className="fixed inset-0 z-[350] bg-black/50 backdrop-blur-xs flex items-center justify-center p-5 animate-in fade-in duration-150" onClick={() => setIsDateModalOpen(false)}>
-          <div className="bg-white dark:bg-[#222224] rounded-[22px] w-full max-w-xs p-5 shadow-2xl border border-black/5 dark:border-white/5 flex flex-col gap-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-[17px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7]">{t.searchDate}</h3>
-            <input
-              type="date"
-              value={searchDateVal}
-              onChange={e => setSearchDateVal(e.target.value)}
-              className="w-full bg-[#f5f5f7] dark:bg-[#161618] text-[#1d1d1f] dark:text-[#f5f5f7] rounded-[12px] px-3.5 py-2.5 outline-none text-[15px]"
-            />
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setIsDateModalOpen(false)} className="px-4 py-2 rounded-[12px] text-[14px] font-semibold text-[#86868b]">{t.cancel}</button>
-              <button
-                onClick={() => {
-                  setIsDateModalOpen(false);
-                  if (!searchDateVal) return;
-                  const target = messages.find(m => m.createdAt && m.createdAt.startsWith(searchDateVal));
-                  if (target) handleScrollToMsg(target.id);
-                }}
-                className="px-4 py-2 rounded-[12px] text-[14px] font-semibold bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] active:scale-95"
-              >
-                Перейти
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* МОДАЛКА ВЫБОРА ОБОЕВ ЧАТА */}
-      {isWallpaperModalOpen && (
-        <div className="fixed inset-0 z-[350] bg-black/50 backdrop-blur-xs flex items-center justify-center p-5 animate-in fade-in duration-150" onClick={() => setIsWallpaperModalOpen(false)}>
-          <div className="bg-white dark:bg-[#222224] rounded-[22px] w-full max-w-xs p-5 shadow-2xl border border-black/5 dark:border-white/5 flex flex-col gap-4" onClick={e => e.stopPropagation()}>
-            <h3 className="text-[17px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7]">{t.changeWallpaper}</h3>
-            <input type="file" accept="image/*" ref={wallpaperInputRef} className="hidden" onChange={handleCustomWallpaperFile} />
-            <button onClick={() => wallpaperInputRef.current?.click()} className="w-full py-2.5 rounded-[14px] bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] font-semibold text-[14px] active:scale-95">
-              Выбрать фото из галереи
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* ЗАПИСЬ ВИДЕОКРУЖОЧКА */}
       {recordingType === 'video' && (
         <div className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[240px] h-[240px] rounded-full overflow-hidden border-[3px] border-[#1d1d1f] dark:border-[#f5f5f7] shadow-2xl z-[100] animate-in zoom-in duration-200 bg-black">
@@ -1756,391 +1317,48 @@ export default function ChatPage() {
         </div>
       )}
 
-      {/* ПЕРЕСЫЛКА */}
-      {forwardingMsg && (
-        <div className="fixed inset-0 z-[300] bg-black/40 backdrop-blur-sm flex flex-col justify-end animate-in fade-in duration-200" onClick={() => setForwardingMsg(null)}>
-          <div className="bg-[#f5f5f7] dark:bg-[#161618] w-full rounded-t-[24px] overflow-hidden flex flex-col max-h-[80vh] animate-in slide-in-from-bottom duration-300" onClick={e => e.stopPropagation()}>
-            <div className="p-4 border-b border-black/5 dark:border-white/5 flex justify-between items-center bg-white dark:bg-[#222224]">
-              <span className="font-semibold text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7]">{t.forwardTitle}</span>
-              <button onClick={() => setForwardingMsg(null)} className="p-1 active:scale-95 text-[#86868b]"><X size={20} /></button>
-            </div>
-            <div className="overflow-y-auto p-2">
-              <div onClick={() => handleForward('saved')} className="flex items-center gap-3 p-3 hover:bg-black/5 dark:hover:bg-white/5 rounded-[16px] cursor-pointer transition-colors">
-                <div className="w-12 h-12 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] flex items-center justify-center shrink-0">
-                  <Bookmark size={20} fill="currentColor" />
-                </div>
-                <span className="font-medium text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7]">{t.saved}</span>
-              </div>
-              {chatListForForward.map(c => (
-                <div key={c.id} onClick={() => handleForward(c.id)} className="flex items-center gap-3 p-3 hover:bg-black/5 dark:hover:bg-white/5 rounded-[16px] cursor-pointer transition-colors">
-                  <div className="w-12 h-12 rounded-full bg-[#e5e5ea] dark:bg-[#333336] overflow-hidden flex items-center justify-center shrink-0 font-medium text-[16px]">
-                    {c.participant?.avatarUrl ? <img src={c.participant.avatarUrl} className="w-full h-full object-cover" /> : c.participant?.displayName?.charAt(0)}
-                  </div>
-                  <span className="font-medium text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7]">{c.participant?.displayName}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ШАПКА ЧАТА */}
+      <ChatHeader
+        t={t}
+        messages={messages}
+        isChatSearchOpen={isChatSearchOpen}
+        setIsChatSearchOpen={setIsChatSearchOpen}
+        chatSearchQuery={chatSearchQuery}
+        setChatSearchQuery={setChatSearchQuery}
+        chatSearchIdx={chatSearchIdx}
+        setChatSearchIdx={setChatSearchIdx}
+        searchMatches={searchMatches}
+        jumpToSearchMatch={jumpToSearchMatch}
+        handleScrollToMsg={handleScrollToMsg}
+        isSavedChat={isSavedChat}
+        isGroupOrChannel={isGroupOrChannel}
+        isOnline={isOnline}
+        isMuted={isMuted}
+        chatInfo={chatInfo}
+        displayName={displayName}
+        subtitleText={subtitleText}
+        subtitleColor={subtitleColor}
+        setShowProfile={setShowProfile}
+        isChatMenuOpen={isChatMenuOpen}
+        setIsChatMenuOpen={setIsChatMenuOpen}
+        setIsDateModalOpen={setIsDateModalOpen}
+        setIsWallpaperModalOpen={setIsWallpaperModalOpen}
+        setIsDeleteModalOpen={setIsDeleteModalOpen}
+      />
 
-      {/* ЛАЙТБОКС С ПОДДЕРЖКОЙ ЗУМА И СВАЙПА */}
-      {lightboxData && lightboxData.urls.length > 0 && (
-        <div
-          className="fixed inset-0 z-[200] bg-black/95 backdrop-blur-xl flex flex-col animate-in fade-in duration-200 ease-out touch-none"
-          onTouchStart={handleLightboxTouchStart}
-          onTouchMove={handleLightboxTouchMove}
-          onTouchEnd={handleLightboxTouchEnd}
-        >
-          <div className="flex items-center justify-between p-4 pt-10 bg-gradient-to-b from-black/60 to-transparent absolute top-0 w-full z-20">
-            <button onClick={() => setLightboxData(null)} className="p-2.5 text-white bg-white/10 rounded-full backdrop-blur-md active:scale-90 transition-transform"><X size={22} /></button>
-            <div className="flex gap-2 items-center">
-              <span className="text-white/80 font-medium px-3 py-1.5 bg-white/10 rounded-full text-[13px]">{lightboxData.index + 1} / {lightboxData.urls.length}</span>
-              <button onClick={() => downloadImage(lightboxData.urls[lightboxData.index])} className="p-2.5 text-white bg-white/10 rounded-full backdrop-blur-md active:scale-90 transition-transform"><Download size={22} /></button>
-            </div>
-          </div>
-          <div
-            className="flex-1 flex items-center justify-center overflow-hidden"
-            onClick={() => { if (zoomScale === 1) setLightboxData(null); }}
-          >
-            <img
-              src={lightboxData.urls[lightboxData.index]}
-              alt="Media"
-              onClick={(e) => e.stopPropagation()}
-              onDoubleClick={() => { if (zoomScale > 1) { setZoomScale(1); setZoomPos({ x: 0, y: 0 }); } else setZoomScale(2.5); }}
-              style={{
-                transform: `translate3d(${zoomPos.x}px, ${zoomPos.y}px, 0) scale(${zoomScale})`,
-                transition: pinchStartDistRef.current || panStartRef.current ? 'none' : 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)'
-              }}
-              className="max-w-full max-h-full object-contain select-none"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ПРОФИЛЬ ЧАТА / КАНАЛА С РАБОЧИМИ 3 ТОЧКАМИ И ВКЛАДКАМИ МЕДИА, ФАЙЛЫ, ССЫЛКИ */}
-      {showProfile && chatInfo?.participant && (
-        <div className="fixed inset-0 z-[150] bg-[#f5f5f7] dark:bg-[#161618] flex flex-col animate-in slide-in-from-bottom duration-300 ease-out overflow-y-auto" onClick={() => setIsProfileMenuOpen(false)}>
-          <header className="flex items-center justify-between px-4 pt-12 pb-2 sticky top-0 bg-[#f5f5f7]/90 dark:bg-[#161618]/90 backdrop-blur-xl z-20">
-            <button onClick={() => { setShowProfile(false); setIsEditingChat(false); }} className="text-[#1d1d1f] dark:text-[#f5f5f7] p-2 -ml-2 transition-transform active:scale-95"><ArrowLeft size={26} strokeWidth={2.5} /></button>
-            <div className="relative">
-              {isEditingChat ? (
-                <button onClick={handleSaveChatSettings} disabled={isSavingChat} className="text-[#1d1d1f] dark:text-[#f5f5f7] p-2 -mr-2 transition-transform active:scale-95">
-                  {isSavingChat ? <Loader2 size={24} className="animate-spin" /> : <Check size={26} strokeWidth={2.5} />}
-                </button>
-              ) : (
-                <button onClick={(e) => { e.stopPropagation(); setIsProfileMenuOpen(!isProfileMenuOpen); }} className="text-[#1d1d1f] dark:text-[#f5f5f7] p-2 -mr-2 transition-transform active:scale-95">
-                  <MoreVertical size={24} strokeWidth={2.5} />
-                </button>
-              )}
-
-              {isProfileMenuOpen && (
-                <div className="absolute right-0 top-12 w-52 bg-white dark:bg-[#222224] rounded-[16px] shadow-xl border border-black/5 dark:border-white/5 py-1 z-30 animate-in zoom-in-95" onClick={e => e.stopPropagation()}>
-                  {isAdmin && (
-                    <button onClick={() => { handleEditChatClick(); setIsProfileMenuOpen(false); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                      <Edit2 size={18} /> {t.editAction}
-                    </button>
-                  )}
-                  <button onClick={() => { toggleMuteChat(); setIsProfileMenuOpen(false); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                    {isMuted ? <Bell size={18} /> : <BellOff size={18} />} {isMuted ? t.unmute : t.mute}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setIsProfileMenuOpen(false);
-                      setShowProfile(false);
-                      openForwardModal({
-                        senderName: displayName,
-                        content: `${displayName} (${chatInfo.participant.username || '@user'})`
-                      });
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3"
-                  >
-                    <Forward size={18} /> {t.forward}
-                  </button>
-                  {!isGroupOrChannel && (
-                    <button onClick={() => { toggleBlockUser(); setIsProfileMenuOpen(false); setShowProfile(false); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#ff3b30] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                      <X size={18} /> {isBlocked ? t.unblock : t.block}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </header>
-
-          {isEditingChat ? (
-            <div className="px-4 pt-4 w-full max-w-lg mx-auto flex flex-col gap-5">
-              <div className="flex justify-center mb-4">
-                <div className="w-[120px] h-[120px] rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.05)] bg-[#222224] flex items-center justify-center overflow-hidden border border-black/5 dark:border-white/5 relative cursor-pointer" onClick={() => editAvatarRef.current?.click()}>
-                  {editChatAvatar && editChatAvatar.length > 5 ? <img src={editChatAvatar} loading="lazy" decoding="async" className="w-full h-full object-cover" /> : <Camera size={36} className="text-white opacity-80" />}
-                  {isSavingChat && <div className="absolute inset-0 bg-black/50 flex items-center justify-center"><Loader2 size={24} className="text-white animate-spin" /></div>}
-                </div>
-                <input type="file" accept="image/*" className="hidden" ref={editAvatarRef} onChange={handleEditAvatarUpload} />
-              </div>
-              <div className="bg-white dark:bg-[#222224] rounded-[24px] overflow-hidden border border-black/5 dark:border-white/5">
-                <div className="px-5 py-3 border-b border-black/5 dark:border-white/5">
-                  <label className="block text-[11px] font-bold text-[#86868b] dark:text-[#98989d] uppercase tracking-wider mt-1">{t.name}</label>
-                  <input type="text" value={editChatName} onChange={e => setEditChatName(e.target.value)} className="w-full bg-transparent py-1.5 text-[17px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] outline-none" />
-                </div>
-                <div className="px-5 py-4">
-                  <label className="block text-[11px] font-bold text-[#86868b] dark:text-[#98989d] uppercase tracking-wider mb-2">{t.desc}</label>
-                  <textarea rows={4} value={editChatDesc} onChange={e => setEditChatDesc(e.target.value)} className="w-full bg-transparent text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] outline-none resize-none" />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center pt-2 pb-4">
-              <div className="w-[100px] h-[100px] rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.05)] bg-[#e5e5ea] dark:bg-[#333336] flex items-center justify-center overflow-hidden mb-3">
-                {chatInfo.participant.avatarUrl && chatInfo.participant.avatarUrl.length > 5 ? <img src={chatInfo.participant.avatarUrl} loading="lazy" decoding="async" className="w-full h-full object-cover" /> : <span className="text-[36px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">{chatInfo.participant.displayName?.charAt(0).toUpperCase()}</span>}
-              </div>
-              <h2 className="text-[22px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7] px-4 text-center tracking-tight">{chatInfo.participant.displayName}</h2>
-              <p className={`text-[14px] mt-1 ${subtitleColor}`}>{subtitleText}</p>
-
-              {(!isGroupOrChannel || isChannel) && (
-                <div className="px-4 mt-6 w-full max-w-lg">
-                  <div className="bg-white dark:bg-[#222224] rounded-[20px] p-4 flex flex-col gap-4 border border-black/5 dark:border-white/5">
-                    {isChannel ? (
-                      chatInfo.participant.description && (
-                        <div className="flex flex-col">
-                          <span className="text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] leading-snug">{chatInfo.participant.description}</span>
-                          <span className="text-[13px] text-[#86868b] dark:text-[#98989d] mt-1">{t.desc}</span>
-                        </div>
-                      )
-                    ) : (
-                      <>
-                        {chatInfo.participant.username && (
-                          <div className="flex flex-col">
-                            <span className="text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] leading-snug">{chatInfo.participant.username}</span>
-                            <span className="text-[13px] text-[#86868b] dark:text-[#98989d] mt-1">Никнейм (@username)</span>
-                          </div>
-                        )}
-                        {chatInfo.participant.bio && (
-                          <div className="flex flex-col">
-                            <span className="text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] leading-snug">{chatInfo.participant.bio}</span>
-                            <span className="text-[13px] text-[#86868b] dark:text-[#98989d] mt-1">{t.bio}</span>
-                          </div>
-                        )}
-                        {chatInfo.participant.birthDate && (
-                          <div className="flex flex-col">
-                            <span className="text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] leading-snug">{new Date(chatInfo.participant.birthDate).toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-                            <span className="text-[13px] text-[#86868b] dark:text-[#98989d] mt-1">{t.birthday}</span>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <div className="w-full max-w-lg mt-6">
-                <div className="flex justify-center border-b border-black/5 dark:border-white/5 mb-4 px-4 gap-6 overflow-x-auto">
-                  {isGroup && !isChannel && (
-                    <button onClick={() => setProfileTab('members')} className={`pb-3 text-[15px] font-medium transition-colors relative shrink-0 ${profileTab === 'members' ? 'text-[#1d1d1f] dark:text-[#f5f5f7]' : 'text-[#86868b]'}`}>
-                      {t.membersTab}
-                      {profileTab === 'members' && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-t-full"></div>}
-                    </button>
-                  )}
-                  <button onClick={() => setProfileTab('media')} className={`pb-3 text-[15px] font-medium transition-colors relative shrink-0 ${profileTab === 'media' ? 'text-[#1d1d1f] dark:text-[#f5f5f7]' : 'text-[#86868b]'}`}>
-                    {t.mediaTab}
-                    {profileTab === 'media' && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-t-full"></div>}
-                  </button>
-                  <button onClick={() => setProfileTab('files')} className={`pb-3 text-[15px] font-medium transition-colors relative shrink-0 ${profileTab === 'files' ? 'text-[#1d1d1f] dark:text-[#f5f5f7]' : 'text-[#86868b]'}`}>
-                    {t.filesTab}
-                    {profileTab === 'files' && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-t-full"></div>}
-                  </button>
-                  <button onClick={() => setProfileTab('links')} className={`pb-3 text-[15px] font-medium transition-colors relative shrink-0 ${profileTab === 'links' ? 'text-[#1d1d1f] dark:text-[#f5f5f7]' : 'text-[#86868b]'}`}>
-                    {t.linksTab}
-                    {profileTab === 'links' && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-t-full"></div>}
-                  </button>
-                </div>
-
-                <div className="px-4 pb-10 w-full">
-                  {profileTab === 'members' && isGroup && !isChannel && (
-                    <div className="flex flex-col bg-white dark:bg-[#222224] rounded-[20px] overflow-hidden border border-black/5 dark:border-white/5">
-                      {chatMembers.map(member => (
-                        <div key={member.id} className="flex items-center justify-between p-3 border-b border-black/5 dark:border-white/5 last:border-0">
-                          <div className="flex items-center gap-3 overflow-hidden">
-                            <div className="w-11 h-11 rounded-full bg-[#e5e5ea] dark:bg-[#333336] shrink-0 flex items-center justify-center font-medium text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] overflow-hidden">
-                              {member.avatarUrl ? <img src={member.avatarUrl} className="w-full h-full object-cover" /> : member.displayName?.charAt(0)}
-                            </div>
-                            <div className="flex flex-col truncate pr-2">
-                              <span className="text-[16px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] truncate flex items-center gap-1.5">
-                                {member.displayName}
-                                {member.role === 'admin' && <span className="text-[10px] uppercase font-bold text-[#86868b] dark:text-[#98989d] bg-black/5 dark:bg-white/10 px-1.5 py-0.5 rounded-md">Admin</span>}
-                              </span>
-                              <span className="text-[13px] text-[#86868b] truncate">{member.username || 'last seen recently'}</span>
-                            </div>
-                          </div>
-                          {isAdmin && String(member.id) !== String(currentUserId) && (
-                            <button onClick={() => toggleAdmin(member.id, member.role)} className="px-3 py-1.5 rounded-full text-[12px] font-bold tracking-wide bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 text-[#1d1d1f] dark:text-[#f5f5f7]">
-                              {member.role === 'admin' ? t.dismissAdmin : t.makeAdmin}
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {profileTab === 'media' && (
-                    <div className="grid grid-cols-3 gap-1">
-                      {chatMedia.length === 0 ? (
-                        <div className="col-span-3 text-center py-10 text-[#86868b] font-medium">Нет медиа</div>
-                      ) : (
-                        chatMedia.map((url, i) => (
-                          <div key={i} className="aspect-square bg-[#e5e5ea] dark:bg-[#333336] rounded-[4px] overflow-hidden cursor-pointer active:scale-[0.98] transition-transform" onClick={() => openLightbox(url)}>
-                            {url.match(/\.(mp4|webm)$/) ? <video src={url} className="w-full h-full object-cover pointer-events-none" /> : <img src={url} className="w-full h-full object-cover" loading="lazy" />}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-
-                  {profileTab === 'files' && (
-                    chatFiles.length === 0 ? (
-                      <div className="text-center py-10 text-[#86868b] font-medium">Пока нет файлов</div>
-                    ) : (
-                      <div className="flex flex-col gap-2">
-                        {chatFiles.map((f, i) => (
-                          <a key={i} href={f.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 p-3 rounded-[16px] bg-white dark:bg-[#222224] border border-black/5 dark:border-white/5">
-                            <div className="w-10 h-10 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center shrink-0">
-                              <FileIcon size={18} className="text-[#1d1d1f] dark:text-[#f5f5f7]" />
-                            </div>
-                            <div className="flex flex-col flex-1 min-w-0">
-                              <span className="text-[14px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] truncate">{f.name}</span>
-                              <span className="text-[12px] text-[#86868b]">{f.size}</span>
-                            </div>
-                            <Download size={18} className="text-[#86868b]" />
-                          </a>
-                        ))}
-                      </div>
-                    )
-                  )}
-
-                  {profileTab === 'links' && (
-                    chatLinks.length === 0 ? (
-                      <div className="text-center py-10 text-[#86868b] font-medium">Пока нет ссылок</div>
-                    ) : (
-                      <div className="flex flex-col gap-2">
-                        {chatLinks.map((lnk, i) => (
-                          <a key={i} href={lnk} target="_blank" rel="noreferrer" className="flex items-center gap-3 p-3 rounded-[16px] bg-white dark:bg-[#222224] border border-black/5 dark:border-white/5">
-                            <div className="w-10 h-10 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center shrink-0">
-                              <LinkIcon size={18} className="text-[#1d1d1f] dark:text-[#f5f5f7]" />
-                            </div>
-                            <span className="text-[14px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] truncate flex-1">{lnk}</span>
-                          </a>
-                        ))}
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ШАПКА ЧАТА С РАБОЧИМ ПОИСКОМ И МЕНЮ 3 ТОЧЕК */}
-      <header className="px-3 pt-10 pb-2 border-b border-black/5 dark:border-white/5 flex flex-col bg-[#f5f5f7]/90 dark:bg-[#161618]/90 backdrop-blur-xl relative z-20 shadow-sm">
-        {isChatSearchOpen ? (
-          <div className="flex items-center gap-2 py-1">
-            <button onClick={() => { setIsChatSearchOpen(false); setChatSearchQuery(''); }} className="p-2 text-[#1d1d1f] dark:text-[#f5f5f7]"><ArrowLeft size={22} /></button>
-            <input
-              autoFocus
-              type="text"
-              value={chatSearchQuery}
-              onChange={e => {
-                setChatSearchQuery(e.target.value);
-                setChatSearchIdx(0);
-                const first = messages.find(m => parseContent(m.content).text.toLowerCase().includes(e.target.value.toLowerCase()));
-                if (first && e.target.value.trim()) handleScrollToMsg(first.id);
-              }}
-              placeholder={t.searchMsgs + '...'}
-              className="flex-1 bg-white dark:bg-[#222224] rounded-full px-4 py-1.5 text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] outline-none border border-black/5 dark:border-white/5"
-            />
-            {searchMatches.length > 0 && (
-              <span className="text-[12px] font-semibold text-[#86868b] px-1">{chatSearchIdx + 1}/{searchMatches.length}</span>
-            )}
-            <button onClick={() => jumpToSearchMatch(-1)} className="p-1.5 text-[#1d1d1f] dark:text-[#f5f5f7]"><ChevronUp size={20} /></button>
-            <button onClick={() => jumpToSearchMatch(1)} className="p-1.5 text-[#1d1d1f] dark:text-[#f5f5f7]"><ChevronDown size={20} /></button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Link href="/"><a className="p-2 text-[#1d1d1f] dark:text-[#f5f5f7] transition-transform active:scale-95"><ArrowLeft size={26} strokeWidth={2} /></a></Link>
-            <div className="flex items-center gap-3.5 cursor-pointer flex-1 min-w-0" onClick={() => !isSavedChat && setShowProfile(true)}>
-              <div className="relative w-[44px] h-[44px] shrink-0">
-                <div className={`w-full h-full rounded-full flex items-center justify-center font-medium text-[19px] overflow-hidden border border-black/5 dark:border-white/5 ${isSavedChat ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f]' : 'bg-[#e5e5ea] dark:bg-[#333336] text-[#1d1d1f] dark:text-[#f5f5f7]'}`}>
-                  {isSavedChat ? <Bookmark size={20} fill="currentColor" /> : chatInfo?.participant?.avatarUrl && chatInfo?.participant?.avatarUrl.length > 5 ? <img src={chatInfo?.participant?.avatarUrl} loading="lazy" decoding="async" className="w-full h-full object-cover" /> : displayName.charAt(0).toUpperCase()}
-                </div>
-                {!isSavedChat && !isGroupOrChannel && isOnline && <div className="absolute bottom-0 right-0 w-3 h-3 bg-[#1d1d1f] dark:bg-[#f5f5f7] border-2 border-[#f5f5f7] dark:border-[#161618] rounded-full z-10"></div>}
-              </div>
-              <div className="flex flex-col flex-1 min-w-0 pr-2">
-                <div className="flex items-center gap-1.5">
-                  <h2 className="font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] text-[16px] leading-tight truncate tracking-tight">{displayName}</h2>
-                  {isMuted && <BellOff size={13} className="text-[#86868b] shrink-0" />}
-                </div>
-                {subtitleText && <p className={`text-[12px] font-medium mt-0.5 truncate ${subtitleColor}`}>{subtitleText}</p>}
-              </div>
-            </div>
-
-            <div className="relative">
-              <button onClick={(e) => { e.stopPropagation(); setIsChatMenuOpen(!isChatMenuOpen); }} className="p-2 text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-95">
-                <MoreVertical size={24} />
-              </button>
-              {isChatMenuOpen && (
-                <div className="absolute right-0 top-10 w-56 bg-white dark:bg-[#222224] rounded-[16px] shadow-xl border border-black/5 dark:border-white/5 py-1 z-50 animate-in zoom-in-95" onClick={e => e.stopPropagation()}>
-                  <button onClick={() => { setIsChatMenuOpen(false); setIsChatSearchOpen(true); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                    <Search size={18} /> {t.searchMsgs}
-                  </button>
-                  <button onClick={() => { setIsChatMenuOpen(false); setIsDateModalOpen(true); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                    <Calendar size={18} /> {t.searchDate}
-                  </button>
-                  <button onClick={() => { setIsChatMenuOpen(false); setIsWallpaperModalOpen(true); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                    <ImageIcon size={18} /> {t.changeWallpaper}
-                  </button>
-                  <button onClick={() => { setIsChatMenuOpen(false); setIsDeleteModalOpen(true); }} className="w-full text-left px-4 py-2.5 text-[15px] font-medium text-[#ff3b30] hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-3">
-                    <Trash2 size={18} /> {isGroupOrChannel ? t.leaveChat : t.deleteChat}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </header>
-
-      {/* КОМПАКТНАЯ ПЛАВАЮЩАЯ КАПСУЛА ЗАКРЕПЛЁННЫХ СООБЩЕНИЙ */}
-      {pinnedMessages.length > 0 && currentPinnedMsg && (
-        <div className="px-2 pt-1.5 pb-0.5 relative z-20">
-          <div
-            className="w-full px-3 py-1.5 rounded-[12px] bg-white/90 dark:bg-[#222224]/90 backdrop-blur-xl shadow-[0_4px_15px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_15px_rgba(0,0,0,0.3)] border border-black/5 dark:border-white/5 flex items-center gap-2.5 cursor-pointer active:scale-[0.99] transition-all"
-            onClick={() => {
-              handleScrollToMsg(currentPinnedMsg.id);
-              if (pinnedMessages.length > 1) setActivePinnedIndex((prev) => (prev + 1) % pinnedMessages.length);
-            }}
-          >
-            <div className="flex flex-col gap-[2px] h-[26px] w-[2.5px] shrink-0 justify-center">
-              {pinnedMessages.length === 1 ? (
-                <div className="w-full h-full bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-full" />
-              ) : (
-                pinnedMessages.map((p, idx) => (
-                  <div key={p.id || idx} className={`w-full flex-1 rounded-full transition-opacity ${idx === safePinIdx ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] opacity-100' : 'bg-[#1d1d1f] dark:bg-[#f5f5f7] opacity-30'}`} />
-                ))
-              )}
-            </div>
-            <div className="flex flex-col flex-1 min-w-0">
-              <span className="text-[11px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] leading-tight truncate">
-                {t.pinnedMsg} {pinnedMessages.length > 1 ? `#${safePinIdx + 1}` : ''}
-              </span>
-              <span className="text-[11px] text-[#86868b] dark:text-[#98989d] truncate leading-tight mt-0.5">
-                {getPinnedPreviewText(currentPinnedMsg)}
-              </span>
-            </div>
-            {(isAdmin || !isGroupOrChannel) && (
-              <button onClick={(e) => { e.stopPropagation(); togglePin(currentPinnedMsg); }} className="p-1 text-[#86868b] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] active:scale-90 transition-all shrink-0">
-                <X size={15} strokeWidth={2.2} />
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* ЗАКРЕПЛЁННЫЕ СООБЩЕНИЯ */}
+      <PinnedBar
+        t={t}
+        pinnedMessages={pinnedMessages}
+        currentPinnedMsg={currentPinnedMsg}
+        safePinIdx={safePinIdx}
+        isAdmin={isAdmin}
+        isGroupOrChannel={isGroupOrChannel}
+        handleScrollToMsg={handleScrollToMsg}
+        setActivePinnedIndex={setActivePinnedIndex}
+        getPinnedPreviewText={getPinnedPreviewText}
+        togglePin={togglePin}
+      />
 
       {/* ОСНОВНАЯ ЛЕНТА СООБЩЕНИЙ */}
       <main ref={scrollRef} className="flex-1 overflow-y-auto p-4 pb-4 relative" onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setShowFileQuickBtn(false); }}>
@@ -2211,7 +1429,6 @@ export default function ChatPage() {
                       }
                       onClick={(e) => openGlobalMenu(e, msg, 'message')}
                     >
-                      {/* ЗАГОЛОВОК ПЕРЕСЫЛКИ */}
                       {forwardedFrom && (
                         <div className={`px-3 pt-2 pb-0.5 flex items-center gap-1.5 text-[12px] font-semibold ${isMe && !isChannel ? 'text-white/80 dark:text-black/75' : 'text-[#86868b] dark:text-[#98989d]'}`}>
                           <Forward size={13} className="shrink-0" />
@@ -2219,7 +1436,6 @@ export default function ChatPage() {
                         </div>
                       )}
 
-                      {/* ПЛАШКА ОТВЕТА (ПРОКРУТКА И ПОДСВЕТКА ПРИ КЛИКЕ) */}
                       {quotedText && !text && (
                         <div
                           className="px-2.5 pt-2 pb-1"
@@ -2237,7 +1453,6 @@ export default function ChatPage() {
                         </div>
                       )}
 
-                      {/* РЕНДЕР ПРИКРЕПЛЕННОГО ФАЙЛА */}
                       {fileData && (
                         <a
                           href={fileData.url}
@@ -2262,7 +1477,6 @@ export default function ChatPage() {
                         </a>
                       )}
 
-                      {/* РЕНДЕР ВИДЕОКРУЖОЧКА С КОЛЬЦОМ ЗАГРУЗКИ КАК В TELEGRAM */}
                       {(videoNoteUrl || isVideoNoteLoading) && (() => {
                         const isUploadingThis = Boolean(msg.isUploadingMedia) || isVideoNoteLoading;
                         const prog = uploadProgressMap[msg.id] || 15;
@@ -2322,7 +1536,6 @@ export default function ChatPage() {
                         );
                       })()}
 
-                      {/* РЕНДЕР ГОЛОСОВОГО СООБЩЕНИЯ С КОЛЬЦОМ ЗАГРУЗКИ */}
                       {(voiceUrl || isVoiceLoading) && (
                         <div className={`${hasText ? 'pb-1' : ''}`}>
                           <VoicePlayer
@@ -2466,120 +1679,6 @@ export default function ChatPage() {
         </div>
       </main>
 
-      {/* МОДАЛКА КОММЕНТАРИЕВ КАНАЛА */}
-      {activeThread && (
-        <div className="fixed inset-0 z-[80] bg-[#f5f5f7] dark:bg-[#161618] flex flex-col animate-in slide-in-from-bottom duration-300 ease-out" onClick={() => setContextMenu(null)}>
-          <header className="flex items-center justify-between px-4 pt-12 pb-4 border-b border-black/5 dark:border-white/5 bg-[#f5f5f7]/80 dark:bg-[#161618]/80 backdrop-blur-xl z-10">
-            <div className="flex items-center gap-4">
-              <button onClick={() => setActiveThread(null)} className="text-[#1d1d1f] dark:text-[#f5f5f7] transition-transform active:scale-95"><ArrowLeft size={26} strokeWidth={2} /></button>
-              <h1 className="text-[18px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] tracking-tight">{t.comments}</h1>
-            </div>
-          </header>
-
-          <div ref={commentsScrollRef} className="flex-1 overflow-y-auto p-4 flex flex-col gap-4 pb-10">
-            <div className="bg-white dark:bg-[#222224] p-4 rounded-[20px] mb-2 border border-black/5 dark:border-white/5 flex flex-col">
-              <span className="font-semibold text-[14px] text-[#86868b] dark:text-[#98989d] mb-1 block">{activeThread.channelName || displayName}</span>
-              {activeThreadContent?.hasMedia && (
-                <div className="flex gap-2 overflow-x-auto my-2">
-                  {activeThreadContent.mediaUrls.map((url: string) => (
-                    <img key={url} src={url} onClick={(e) => { e.stopPropagation(); openLightbox(url); }} className="h-[80px] w-auto rounded-[8px] object-cover border border-black/5 dark:border-white/5 cursor-pointer" />
-                  ))}
-                </div>
-              )}
-              {activeThreadContent?.hasText && (
-                <p className="text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] whitespace-pre-wrap">{activeThreadContent.text}</p>
-              )}
-            </div>
-
-            {threadComments.length === 0 ? (
-              <div className="text-center text-[#86868b] dark:text-[#98989d] mt-10 font-medium">{t.noComments}</div>
-            ) : (
-              threadComments.map((c) => {
-                const { text, quotedText, replyAuthor, replyBody, hasMedia, mediaUrls, hasText } = parseContent(c.content);
-                const cReactionsKeys = c.reactions ? Object.keys(c.reactions) : [];
-
-                return (
-                  <div key={c.id} className="relative flex flex-col mb-2 z-10" onClick={(e) => openGlobalMenu(e, c, 'comment')}>
-                    <div className="flex gap-3 items-start cursor-pointer" onClick={(e) => openGlobalMenu(e, c, 'comment')} onContextMenu={(e) => { e.preventDefault(); openGlobalMenu(e, c, 'comment'); }}>
-                      <div className="w-9 h-9 rounded-full bg-[#e5e5ea] dark:bg-[#333336] flex items-center justify-center shrink-0 overflow-hidden text-[13px] font-medium border border-black/5 dark:border-white/5 text-[#1d1d1f] dark:text-[#f5f5f7]">
-                        {c.senderAvatar ? <img src={c.senderAvatar} className="w-full h-full object-cover" /> : c.senderName?.charAt(0).toUpperCase() || 'U'}
-                      </div>
-                      <div className="flex flex-col flex-1 bg-white dark:bg-[#222224] p-3 rounded-[18px] rounded-tl-[4px] border border-black/5 dark:border-white/5">
-                        <span className="text-[13px] font-semibold mb-1 text-[#1d1d1f] dark:text-[#f5f5f7] tracking-tight">{c.senderName}</span>
-                        {quotedText && (
-                          <div className="mb-1.5 px-2.5 py-1 rounded-[8px] bg-black/[0.05] dark:bg-white/[0.08] border-l-[3px] border-[#1d1d1f] dark:border-[#f5f5f7] flex flex-col">
-                            {replyAuthor && <span className="text-[11px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] truncate">{replyAuthor}</span>}
-                            <span className="text-[12px] text-[#86868b] dark:text-[#98989d] truncate">{replyBody || quotedText}</span>
-                          </div>
-                        )}
-                        {hasMedia && (
-                          <img
-                            src={mediaUrls[0]}
-                            className={`max-h-[200px] w-auto object-cover cursor-pointer ${hasText ? 'rounded-t-[8px] mb-1' : 'rounded-[8px]'}`}
-                            style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
-                            onTouchStart={(e) => handleTouchStartPhoto(e, c, 'comment')}
-                            onMouseDown={(e) => handleTouchStartPhoto(e, c, 'comment')}
-                            onTouchEnd={clearPhotoTimer} onTouchMove={clearPhotoTimer} onMouseUp={clearPhotoTimer} onMouseLeave={clearPhotoTimer}
-                            onClick={(e) => { e.stopPropagation(); clearPhotoTimer(); openLightbox(mediaUrls[0]); }}
-                            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openGlobalMenu(e, c, 'comment'); }}
-                          />
-                        )}
-                        {hasText && <span className="text-[15px] text-[#1d1d1f] dark:text-[#f5f5f7] whitespace-pre-wrap leading-snug">{text}</span>}
-                        <span className="text-[11px] text-[#86868b] dark:text-[#98989d] mt-1.5 text-right">{new Date(c.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      </div>
-                    </div>
-
-                    {cReactionsKeys.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-1 justify-start pl-12">
-                        {cReactionsKeys.map(key => {
-                          const rData = c.reactions[key];
-                          const count = typeof rData === 'number' ? rData : (rData?.count || 1);
-                          const isSelected = c.myReaction === key;
-                          return (
-                            <button
-                              key={key}
-                              onClick={(e) => { e.stopPropagation(); toggleReaction(c.id, key, true); }}
-                              className={`flex items-center justify-center gap-1 h-[24px] px-2.5 rounded-full border transition-transform active:scale-95 ${
-                                isSelected ? 'bg-[#1d1d1f] text-[#f5f5f7] dark:bg-[#f5f5f7] dark:text-[#1d1d1f] border-transparent' : 'bg-white dark:bg-[#222224] border-black/5 dark:border-white/5 text-[#1d1d1f] dark:text-[#f5f5f7]'
-                              }`}
-                            >
-                              <span className="text-[13px] leading-none flex items-center justify-center">{key}</span>
-                              <span className="text-[11px] font-semibold leading-none flex items-center justify-center">{count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="bg-white/80 dark:bg-[#222224]/80 border-t border-black/5 dark:border-white/5 relative z-10 flex flex-col backdrop-blur-xl">
-            {commentReplyingTo && (
-              <div className="flex items-center justify-between mb-1 mt-3 mx-4 px-4 py-2.5 bg-[#f5f5f7] dark:bg-[#161618] rounded-[14px] border-l-[3px] border-[#1d1d1f] dark:border-[#f5f5f7]">
-                <div className="flex flex-col mr-4">
-                  <span className="text-[11px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7] uppercase">{t.replyAction}</span>
-                  <span className="text-[13px] text-[#86868b] dark:text-[#98989d] truncate">{parseContent(commentReplyingTo.content).text || t.photo}</span>
-                </div>
-                <button type="button" onClick={() => setCommentReplyingTo(null)} className="p-1.5 flex-shrink-0 text-[#86868b]"><X size={16} /></button>
-              </div>
-            )}
-            <form onSubmit={handleSendComment} className="p-3 flex items-center gap-2 pb-6">
-              <input type="file" accept="image/*,video/*" className="hidden" ref={commentFileInputRef} onChange={handleCommentFileUpload} />
-              <button type="button" onClick={() => commentFileInputRef.current?.click()} disabled={isCommentUploading} className="w-[38px] h-[38px] shrink-0 flex items-center justify-center text-[#86868b] disabled:opacity-50">
-                {isCommentUploading ? <Loader2 size={22} className="animate-spin" /> : <Paperclip size={22} />}
-              </button>
-              <input className="flex-1 bg-[#f5f5f7] dark:bg-[#161618] border border-black/5 dark:border-white/5 rounded-full px-5 py-2.5 outline-none text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] text-[15px]" value={commentContent} onChange={e => setCommentContent(e.target.value)} placeholder={t.commentPlaceholder} />
-              <button type="submit" disabled={!commentContent.trim()} className="w-[38px] h-[38px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] flex items-center justify-center disabled:opacity-50 transition-transform active:scale-95">
-                <ChevronRight size={20} strokeWidth={2.5} className="ml-0.5" />
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* ПАНЕЛЬ ОТПРАВКИ СООБЩЕНИЯ */}
       {!activeThread && (
         <div className="bg-white/90 dark:bg-[#161618]/90 border-t border-black/5 dark:border-white/5 relative z-10 flex flex-col backdrop-blur-xl">
@@ -2686,44 +1785,141 @@ export default function ChatPage() {
         </div>
       )}
 
-      {/* КОНТЕКСТНОЕ МЕНЮ СООБЩЕНИЯ */}
-      {contextMenu && (() => {
-        const menuWidth = 220; const menuHeight = 280;
-        let safeX = contextMenu.x; let safeY = contextMenu.y;
-        if (safeX + menuWidth > window.innerWidth) safeX = window.innerWidth - menuWidth - 10;
-        if (safeY + menuHeight > window.innerHeight) safeY = safeY - menuHeight;
-        if (safeY < 0) safeY = 20;
+      {/* ПРОФИЛЬ ЧАТА / КАНАЛА */}
+      <ChatProfileModal
+        showProfile={showProfile}
+        setShowProfile={setShowProfile}
+        chatInfo={chatInfo}
+        t={t}
+        lang={lang}
+        currentUserId={currentUserId}
+        displayName={displayName}
+        subtitleText={subtitleText}
+        subtitleColor={subtitleColor}
+        isGroupOrChannel={isGroupOrChannel}
+        isChannel={isChannel}
+        isGroup={isGroup}
+        isAdmin={isAdmin}
+        isMuted={isMuted}
+        toggleMuteChat={toggleMuteChat}
+        isBlocked={isBlocked}
+        toggleBlockUser={toggleBlockUser}
+        isProfileMenuOpen={isProfileMenuOpen}
+        setIsProfileMenuOpen={setIsProfileMenuOpen}
+        isEditingChat={isEditingChat}
+        setIsEditingChat={setIsEditingChat}
+        isSavingChat={isSavingChat}
+        handleEditChatClick={handleEditChatClick}
+        handleSaveChatSettings={handleSaveChatSettings}
+        editChatName={editChatName}
+        setEditChatName={setEditChatName}
+        editChatDesc={editChatDesc}
+        setEditChatDesc={setEditChatDesc}
+        editChatAvatar={editChatAvatar}
+        editAvatarRef={editAvatarRef}
+        handleEditAvatarUpload={handleEditAvatarUpload}
+        openForwardModal={openForwardModal}
+        profileTab={profileTab}
+        setProfileTab={setProfileTab}
+        chatMembers={chatMembers}
+        toggleAdmin={toggleAdmin}
+        chatMedia={chatMedia}
+        openLightbox={openLightbox}
+        chatFiles={chatFiles}
+        chatLinks={chatLinks}
+      />
 
-        const isMe = String(contextMenu.item.senderId) === String(currentUserId);
-        const { text: parsedBodyText } = parseContent(contextMenu.item.content);
-        const showReply = contextMenu.type === 'comment' || !isChannel;
-        const showCopy = Boolean(parsedBodyText);
-        const showForward = contextMenu.type === 'message';
-        const showPin = contextMenu.type === 'message' && (isAdmin || !isGroupOrChannel);
-        const showEdit = isMe && contextMenu.type === 'message';
-        const showDelete = isMe || isAdmin || isSavedChat;
-        const isPinned = pinnedMessages.some(m => m.id === contextMenu.item.id);
+      {/* МОДАЛКА КОММЕНТАРИЕВ КАНАЛА */}
+      <ChatCommentsModal
+        activeThread={activeThread}
+        setActiveThread={setActiveThread}
+        activeThreadContent={activeThreadContent}
+        displayName={displayName}
+        t={t}
+        commentsScrollRef={commentsScrollRef}
+        threadComments={threadComments}
+        setContextMenu={setContextMenu}
+        openGlobalMenu={openGlobalMenu}
+        handleTouchStartPhoto={handleTouchStartPhoto}
+        clearPhotoTimer={clearPhotoTimer}
+        openLightbox={openLightbox}
+        toggleReaction={toggleReaction}
+        commentReplyingTo={commentReplyingTo}
+        setCommentReplyingTo={setCommentReplyingTo}
+        handleSendComment={handleSendComment}
+        commentFileInputRef={commentFileInputRef}
+        handleCommentFileUpload={handleCommentFileUpload}
+        isCommentUploading={isCommentUploading}
+        commentContent={commentContent}
+        setCommentContent={setCommentContent}
+      />
 
-        return (
-          <div className="fixed inset-0 z-[9999]" onClick={() => setContextMenu(null)} onContextMenu={(e) => { e.preventDefault(); setContextMenu(null); }}>
-            <div className="absolute flex flex-col gap-2 animate-in zoom-in-[0.95] fade-in duration-200" style={{ top: safeY, left: safeX }} onClick={e => e.stopPropagation()}>
-              <div className="flex gap-1.5 p-2 bg-white/95 dark:bg-[#222224]/95 backdrop-blur-xl rounded-full shadow-lg border border-black/5 dark:border-white/5">
-                {FAST_REACTIONS.map(emoji => (
-                  <button key={emoji} onClick={(e) => { e.stopPropagation(); toggleReaction(contextMenu.id, emoji, contextMenu.type === 'comment'); }} className="w-8 h-8 flex items-center justify-center text-[20px] rounded-full hover:scale-125 transition-transform active:scale-95">{emoji}</button>
-                ))}
-              </div>
-              <div className="flex flex-col bg-white/95 dark:bg-[#222224]/95 backdrop-blur-xl rounded-[20px] shadow-lg border border-black/5 dark:border-white/5 overflow-hidden w-full">
-                {showReply && <button onClick={(e) => { e.stopPropagation(); if (contextMenu.type === 'comment') setCommentReplyingTo(contextMenu.item); else setReplyingTo(contextMenu.item); setContextMenu(null); }} className="flex items-center gap-3.5 px-4 py-3 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5"><Reply size={18} className="text-[#86868b]" /> {t.replyAction}</button>}
-                {showCopy && <button onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(parsedBodyText); setContextMenu(null); }} className="flex items-center gap-3.5 px-4 py-3 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5"><Copy size={18} className="text-[#86868b]" /> {t.copy}</button>}
-                {showPin && <button onClick={(e) => { e.stopPropagation(); togglePin(contextMenu.item); }} className="flex items-center gap-3.5 px-4 py-3 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5"><Pin size={18} className="text-[#86868b]" /> {isPinned ? t.unpin : t.pin}</button>}
-                {showForward && <button onClick={(e) => { e.stopPropagation(); openForwardModal(contextMenu.item); }} className="flex items-center gap-3.5 px-4 py-3 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5"><Forward size={18} className="text-[#86868b]" /> {t.forward}</button>}
-                {showEdit && <button onClick={(e) => { e.stopPropagation(); setContextMenu(null); startEditing(contextMenu.item); }} className="flex items-center gap-3.5 px-4 py-3 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] border-b border-black/5 dark:border-white/5 hover:bg-black/5 dark:hover:bg-white/5"><Edit2 size={18} className="text-[#86868b]" /> {t.editAction}</button>}
-                {showDelete && <button onClick={(e) => { e.stopPropagation(); if (contextMenu.type === 'comment') deleteMessage(contextMenu.id, true); else deleteMessage(contextMenu.id); setContextMenu(null); }} className="flex items-center gap-3.5 px-4 py-3 text-[15px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-black/5 dark:hover:bg-white/5"><Trash2 size={18} className="text-[#86868b]" /> {t.deleteAction}</button>}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* ВСЕ МОДАЛКИ, ЛАЙТБОКС И КОНТЕКСТНОЕ МЕНЮ */}
+      <ChatModals
+        t={t}
+        currentUserId={currentUserId}
+        displayName={displayName}
+        isChannel={isChannel}
+        isAdmin={isAdmin}
+        isGroupOrChannel={isGroupOrChannel}
+        isSavedChat={isSavedChat}
+        messages={messages}
+        pinnedMessages={pinnedMessages}
+        handleScrollToMsg={handleScrollToMsg}
+        selectedFiles={selectedFiles}
+        setSelectedFiles={setSelectedFiles}
+        mediaPreviews={mediaPreviews}
+        setMediaPreviews={setMediaPreviews}
+        currentPreviewIndex={currentPreviewIndex}
+        setCurrentPreviewIndex={setCurrentPreviewIndex}
+        mediaCaption={mediaCaption}
+        setMediaCaption={setMediaCaption}
+        isUploadingMedia={isUploadingMedia}
+        docInputRef={docInputRef}
+        fileInputRef={fileInputRef}
+        swipeStartRef={swipeStartRef}
+        handlePreviewSwipe={handlePreviewSwipe}
+        removeSelectedFile={removeSelectedFile}
+        handleConfirmMediaUpload={handleConfirmMediaUpload}
+        isDeleteModalOpen={isDeleteModalOpen}
+        setIsDeleteModalOpen={setIsDeleteModalOpen}
+        deleteForBoth={deleteForBoth}
+        setDeleteForBoth={setDeleteForBoth}
+        confirmDeleteChatAction={confirmDeleteChatAction}
+        isDateModalOpen={isDateModalOpen}
+        setIsDateModalOpen={setIsDateModalOpen}
+        searchDateVal={searchDateVal}
+        setSearchDateVal={setSearchDateVal}
+        isWallpaperModalOpen={isWallpaperModalOpen}
+        setIsWallpaperModalOpen={setIsWallpaperModalOpen}
+        wallpaperInputRef={wallpaperInputRef}
+        handleCustomWallpaperFile={handleCustomWallpaperFile}
+        forwardingMsg={forwardingMsg}
+        setForwardingMsg={setForwardingMsg}
+        chatListForForward={chatListForForward}
+        handleForward={handleForward}
+        lightboxData={lightboxData}
+        setLightboxData={setLightboxData}
+        zoomScale={zoomScale}
+        setZoomScale={setZoomScale}
+        zoomPos={zoomPos}
+        setZoomPos={setZoomPos}
+        pinchStartDistRef={pinchStartDistRef}
+        panStartRef={panStartRef}
+        handleLightboxTouchStart={handleLightboxTouchStart}
+        handleLightboxTouchMove={handleLightboxTouchMove}
+        handleLightboxTouchEnd={handleLightboxTouchEnd}
+        downloadImage={downloadImage}
+        contextMenu={contextMenu}
+        setContextMenu={setContextMenu}
+        toggleReaction={toggleReaction}
+        setCommentReplyingTo={setCommentReplyingTo}
+        setReplyingTo={setReplyingTo}
+        togglePin={togglePin}
+        openForwardModal={openForwardModal}
+        startEditing={startEditing}
+        deleteMessage={deleteMessage}
+      />
     </div>
   );
 }
