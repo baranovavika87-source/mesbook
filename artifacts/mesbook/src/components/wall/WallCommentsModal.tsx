@@ -156,4 +156,20 @@ export const WallCommentsModal = ({
         <form onSubmit={handleSendComment} className="p-3 flex items-center gap-2 pb-6">
           <input type="file" accept="image/*,video/*" className="hidden" ref={commentFileInputRef} onChange={handleCommentFileUpload} />
           <button type="button" onClick={() => commentFileInputRef.current?.click()} disabled={isCommentUploading} className="w-[38px] h-[38px] shrink-0 flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] transition-colors disabled:opacity-50">
-            {isCommentUploading ? <Loader2 size={22} className="animate-spin" /> : <Paper
+                        {isCommentUploading ? <Loader2 size={22} className="animate-spin" /> : <Paperclip size={22} />}
+          </button>
+          <input
+            className="flex-1 bg-[#f5f5f7] dark:bg-[#161618] border border-black/5 dark:border-white/5 rounded-full px-5 py-2.5 outline-none text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] text-[15px] transition-colors focus:border-black/20 dark:focus:border-white/20"
+            value={commentContent}
+            onChange={e => setCommentContent(e.target.value)}
+            placeholder={t.commentPlaceholder}
+          />
+          <button type="submit" disabled={!commentContent.trim()} className="w-[38px] h-[38px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] flex items-center justify-center disabled:opacity-50 transition-transform active:scale-95 shadow-[0_2px_10px_rgba(0,0,0,0.1)] dark:shadow-none">
+            <ChevronRight size={20} strokeWidth={2.5} className="ml-0.5" />
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
