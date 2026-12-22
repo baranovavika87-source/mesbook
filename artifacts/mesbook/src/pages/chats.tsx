@@ -9,6 +9,7 @@ import { getUserId } from '../components/chats/chatsUtils';
 import { ChatCard, GlobalUserCard } from '../components/chats/ChatListItem';
 import { ChatsSidebar } from '../components/chats/ChatsSidebar';
 import { ChatsModals } from '../components/chats/ChatsModals';
+import { MesoHeaderTitle, type ConnectionStatus } from '../components/chats/MesoHeaderTitle';
 
 let socket: any = null;
 
@@ -19,6 +20,11 @@ export default function ChatsPage() {
   const [lang] = useState<'ru' | 'en'>((localStorage.getItem('mesbook_lang') as 'ru' | 'en') || 'ru');
   const t = translations[lang];
   const [showWallTab] = useState(() => localStorage.getItem('mesbook_show_wall_tab') === 'true');
+
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'connecting' : 'updating'
+  );
+  const statusTimerRef = useRef<any>(null);
 
   const [chats, setChats] = useState<any[]>(() => {
     try {
@@ -132,7 +138,19 @@ export default function ChatsPage() {
     fetchMe();
   }, [currentUserId]);
 
-  const loadChats = async () => {
+  const loadChats = async (showUpdating = false) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setConnectionStatus('connecting');
+      return;
+    }
+
+    const startedAt = Date.now();
+    if (showUpdating) {
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      setConnectionStatus('updating');
+    }
+
+    let success = false;
     try {
       const res = await fetch('/api/chats', { headers: { 'Authorization': 'Bearer ' + currentUserId, 'Content-Type': 'application/json' } });
       if (res.ok) {
@@ -140,8 +158,11 @@ export default function ChatsPage() {
         setChats(data);
         localStorage.setItem('mesbook_chats_' + currentUserId, JSON.stringify(data));
         saveSecureData('mesbook_chats_' + currentUserId, data);
+        success = true;
       }
-    } catch (e) {}
+    } catch (e) {
+      setConnectionStatus('connecting');
+    }
 
     try {
       const saved = localStorage.getItem('mesbook_saved_messages_' + currentUserId);
@@ -156,20 +177,48 @@ export default function ChatsPage() {
         }
       }
     } catch (e) {}
+
+    if (success) {
+      const elapsed = Date.now() - startedAt;
+      const delay = showUpdating ? Math.max(0, 420 - elapsed) : 0;
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = setTimeout(() => {
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          setConnectionStatus('ready');
+        }
+      }, delay);
+    }
   };
 
   useEffect(() => {
-    loadChats();
+    loadChats(true);
     if (!socket) socket = io(window.location.origin, { path: '/socket.io' });
 
-    socket.on('global_update', loadChats);
-    socket.on('chat_update', loadChats);
-    socket.on('typing_global', loadChats);
+    const handleSilentUpdate = () => loadChats(false);
+    const handleConnect = () => loadChats(true);
+    const handleDisconnect = () => setConnectionStatus('connecting');
+    const handleOnline = () => loadChats(true);
+    const handleOffline = () => setConnectionStatus('connecting');
+
+    socket.on('global_update', handleSilentUpdate);
+    socket.on('chat_update', handleSilentUpdate);
+    socket.on('typing_global', handleSilentUpdate);
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('connect_error', handleDisconnect);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     return () => {
-      socket.off('global_update', loadChats);
-      socket.off('chat_update', loadChats);
-      socket.off('typing_global', loadChats);
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+      socket.off('global_update', handleSilentUpdate);
+      socket.off('chat_update', handleSilentUpdate);
+      socket.off('typing_global', handleSilentUpdate);
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('connect_error', handleDisconnect);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, [currentUserId]);
 
@@ -259,7 +308,7 @@ export default function ChatsPage() {
         setModalAvatarUrl('');
         setModalType(null);
         setIsSidebarOpen(false);
-        await loadChats();
+        await loadChats(true);
         if (data && data.id) {
           setLocation('/chat/' + data.id);
         }
@@ -440,9 +489,11 @@ export default function ChatsPage() {
                 )}
               </button>
 
-              <h1 className="absolute left-1/2 -translate-x-1/2 text-[22px] font-black uppercase tracking-[0.26em] pl-[0.26em] text-[#1d1d1f] dark:text-[#f5f5f7] select-none">
-                MESO
-              </h1>
+              <MesoHeaderTitle
+                status={connectionStatus}
+                t={t}
+                onRefresh={() => loadChats(true)}
+              />
 
               <button
                 onClick={() => setIsSearchOpen(true)}
