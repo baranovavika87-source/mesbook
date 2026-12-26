@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'wouter';
-import { MessageSquare, Users, Loader2 } from 'lucide-react';
+import { MessageSquare, Users, Loader2, RefreshCw } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { translations } from '../components/wall/wallTranslations';
 import { DOUBLE_NL, getUserId, stripQuotedPrefix, parseContent } from '../components/wall/wallUtils';
@@ -14,6 +14,8 @@ let socket: any = null;
 export default function WallPage() {
   const [posts, setPosts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [selectedChannelId, setSelectedChannelId] = useState<string>('all');
   const currentUserId = getUserId();
 
   const [lang] = useState<'ru' | 'en'>((localStorage.getItem('mesbook_lang') as 'ru' | 'en') || 'ru');
@@ -36,6 +38,7 @@ export default function WallPage() {
 
   const commentFileInputRef = useRef<HTMLInputElement>(null);
   const commentsScrollRef = useRef<HTMLDivElement>(null);
+  const mainScrollRef = useRef<HTMLDivElement>(null);
 
   const [contextMenu, setContextMenu] = useState<{ id: number, x: number, y: number, type: 'post' | 'comment', item: any } | null>(null);
 
@@ -45,12 +48,24 @@ export default function WallPage() {
   }, [activeThread]);
 
   const loadFeed = async (silent = false) => {
-    if (!silent) setIsLoading(true);
+    const startedAt = Date.now();
+    if (!silent) {
+      if (posts.length === 0) setIsLoading(true);
+      setIsRefreshing(true);
+    }
     try {
       const res = await fetch('/api/wall/feed', { headers: { 'Authorization': 'Bearer ' + currentUserId } });
       if (res.ok) setPosts(await res.json());
     } catch (e) {}
-    if (!silent) setIsLoading(false);
+
+    if (!silent) {
+      const elapsed = Date.now() - startedAt;
+      const delay = Math.max(0, 380 - elapsed);
+      setTimeout(() => {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }, delay);
+    }
   };
 
   const loadComments = async (chatId: number, messageId: number) => {
@@ -121,7 +136,7 @@ export default function WallPage() {
       });
 
       if (isComment) loadComments(activeThread.chatId, activeThread.id);
-      else loadFeed();
+      else loadFeed(true);
     } catch (e) {}
   };
 
@@ -321,10 +336,34 @@ export default function WallPage() {
     }
   };
 
+  const uniqueChannels = Array.from(
+    new Map(
+      posts
+        .filter(p => p.chatId && p.channelName)
+        .map(p => [String(p.chatId), { id: String(p.chatId), name: p.channelName }])
+    ).values()
+  );
+
+  const visiblePosts =
+    selectedChannelId === 'all'
+      ? posts
+      : posts.filter(p => String(p.chatId) === selectedChannelId);
+
   const activeThreadContent = activeThread ? parseContent(activeThread.content) : null;
 
+  const handleHeaderTap = () => {
+    if (mainScrollRef.current && mainScrollRef.current.scrollTop > 40) {
+      mainScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      loadFeed(false);
+    }
+  };
+
   return (
-    <div className="flex h-[100dvh] flex-col bg-[#f5f5f7] dark:bg-[#161618] transition-colors duration-300 font-sans relative overflow-hidden selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20 animate-in fade-in duration-300 ease-out" onClick={() => setContextMenu(null)}>
+    <div
+      className="flex h-[100dvh] flex-col bg-[#f5f5f7] dark:bg-[#161618] transition-colors duration-300 font-sans relative overflow-hidden selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20 animate-in fade-in duration-300 ease-out"
+      onClick={() => setContextMenu(null)}
+    >
       <WallModals
         t={t}
         currentUserId={currentUserId}
@@ -352,31 +391,107 @@ export default function WallPage() {
         deleteItem={deleteItem}
       />
 
-      <header className="flex justify-between items-center px-5 pt-12 pb-3.5 bg-white/80 dark:bg-[#161618]/80 sticky top-0 z-10 border-b border-black/5 dark:border-white/5 backdrop-blur-xl">
-        <button onClick={() => loadFeed(false)} className="text-[#86868b] dark:text-[#98989d] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] text-[15px] font-medium active:scale-95 transition-all w-[80px] text-left">
-          {t.refresh}
-        </button>
-        <h1 className="text-[#1d1d1f] dark:text-[#f5f5f7] text-[18px] font-semibold absolute left-1/2 -translate-x-1/2 tracking-tight">
-          {t.wall}
-        </h1>
-        <div className="w-[80px]"></div>
+      {/* ЛЕТАЮЩАЯ ШАПКА-ОСТРОВ */}
+      <header className="fixed top-0 left-0 right-0 px-4 pt-12 pb-5 bg-gradient-to-b from-[#f5f5f7] via-[#f5f5f7]/85 to-transparent dark:from-[#161618] dark:via-[#161618]/85 dark:to-transparent z-20 pointer-events-none flex flex-col gap-3">
+        <div className="flex justify-between items-center relative pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => loadFeed(false)}
+            className="w-[38px] h-[38px] shrink-0 rounded-full bg-white/85 dark:bg-[#222224]/85 border border-black/[0.06] dark:border-white/[0.08] backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform"
+            aria-label={t.refresh}
+          >
+            <RefreshCw size={17} strokeWidth={2.2} className={isRefreshing ? 'animate-spin' : ''} />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleHeaderTap}
+            className="absolute left-1/2 -translate-x-1/2 h-[38px] px-4 rounded-full bg-white/85 dark:bg-[#222224]/85 border border-black/[0.06] dark:border-white/[0.08] backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center active:scale-95 transition-transform select-none"
+          >
+            {isRefreshing ? (
+              <div key="updating" className="flex items-center gap-2 animate-in fade-in duration-200">
+                <Loader2 size={14} strokeWidth={2.4} className="animate-spin text-[#1d1d1f] dark:text-[#f5f5f7] opacity-80" />
+                <span className="text-[14px] font-semibold tracking-tight text-[#1d1d1f] dark:text-[#f5f5f7]">
+                  {t.updating}
+                </span>
+              </div>
+            ) : (
+              <div key="ready" className="flex items-center gap-1.5 animate-in fade-in zoom-in-95 duration-200">
+                <span className="w-[5px] h-[5px] rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] opacity-90" />
+                <span className="text-[14px] font-bold uppercase tracking-[0.2em] pl-[0.06em] bg-gradient-to-b from-[#1d1d1f] to-[#1d1d1f]/65 dark:from-[#ffffff] dark:to-[#ffffff]/65 bg-clip-text text-transparent">
+                  {t.wall}
+                </span>
+              </div>
+            )}
+          </button>
+
+          <div className="w-[38px] h-[38px] shrink-0" />
+        </div>
+
+        {/* ПАРЯЩИЕ ФИЛЬТРЫ КАНАЛОВ */}
+        {uniqueChannels.length > 1 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pointer-events-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedChannelId('all');
+                mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap backdrop-blur-xl transition-all active:scale-95 ${
+                selectedChannelId === 'all'
+                  ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] shadow-sm'
+                  : 'bg-white/80 dark:bg-[#222224]/85 text-[#86868b] dark:text-[#98989d] border border-black/[0.05] dark:border-white/[0.06]'
+              }`}
+            >
+              {t.filterAll}
+            </button>
+            {uniqueChannels.map(ch => {
+              const isActive = selectedChannelId === ch.id;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChannelId(ch.id);
+                    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap backdrop-blur-xl transition-all active:scale-95 ${
+                    isActive
+                      ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] shadow-sm'
+                      : 'bg-white/80 dark:bg-[#222224]/85 text-[#86868b] dark:text-[#98989d] border border-black/[0.05] dark:border-white/[0.06]'
+                  }`}
+                >
+                  {ch.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
-      <main className="flex-1 overflow-y-auto pt-5 pb-20">
-        <div className="flex flex-col w-[78%] max-w-[300px] mx-auto">
+      {/* ВОЗДУШНАЯ ЛЕНТА ПОСТОВ */}
+      <main
+        ref={mainScrollRef}
+        className={`flex-1 overflow-y-auto scroll-smooth px-3 pb-28 ${
+          uniqueChannels.length > 1 ? 'pt-[148px]' : 'pt-[108px]'
+        }`}
+      >
+        <div className="flex flex-col gap-4 w-full max-w-[520px] mx-auto">
           {isLoading ? (
-            <div className="flex justify-center items-center py-24"><Loader2 size={32} className="animate-spin text-[#86868b] dark:text-[#98989d]" /></div>
-          ) : posts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-32 px-4 text-center">
-              <div className="w-16 h-16 bg-white dark:bg-[#222224] rounded-full flex items-center justify-center mb-5 shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-black/5 dark:border-white/5">
+            <div className="flex justify-center items-center py-24">
+              <Loader2 size={30} className="animate-spin text-[#86868b] dark:text-[#98989d]" />
+            </div>
+          ) : visiblePosts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-28 px-6 text-center">
+              <div className="w-16 h-16 bg-white dark:bg-[#222224] rounded-full flex items-center justify-center mb-5 shadow-[0_6px_24px_rgba(0,0,0,0.05)] border border-black/5 dark:border-white/5">
                 <Users size={28} className="text-[#86868b] dark:text-[#98989d]" />
               </div>
-              <p className="text-[#86868b] dark:text-[#98989d] text-[14px] font-medium leading-relaxed">
+              <p className="text-[#86868b] dark:text-[#98989d] text-[14px] font-medium leading-relaxed max-w-[260px]">
                 {t.emptyDesc}
               </p>
             </div>
           ) : (
-            posts.map((post) => (
+            visiblePosts.map((post) => (
               <WallPostCard
                 key={post.id}
                 post={post}
@@ -415,16 +530,17 @@ export default function WallPage() {
         setCommentContent={setCommentContent}
       />
 
-      <nav className="border-t border-black/[0.06] dark:border-white/[0.06] px-6 pt-3 pb-6 bg-white/70 dark:bg-[#161618]/70 backdrop-blur-2xl z-20">
-        <div className="max-w-[310px] mx-auto flex items-center justify-center gap-5">
+      {/* ЛЕТАЮЩАЯ НИЖНЯЯ НАВИГАЦИЯ (КАК В ЧАТАХ) */}
+      <nav className="fixed bottom-0 left-0 right-0 px-6 pt-6 pb-6 bg-gradient-to-t from-[#f5f5f7] via-[#f5f5f7]/80 to-transparent dark:from-[#161618] dark:via-[#161618]/80 dark:to-transparent pointer-events-none z-20">
+        <div className="max-w-[310px] mx-auto flex items-center justify-center gap-4 pointer-events-auto">
           <Link href="/">
-            <a className="flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-white/55 dark:bg-[#222224]/75 text-[#86868b] dark:text-[#98989d] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] border border-black/[0.05] dark:border-white/[0.06] backdrop-blur-xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.05)] transition-all duration-300 ease-out active:scale-90">
+            <a className="flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-white/80 dark:bg-[#222224]/85 text-[#86868b] dark:text-[#98989d] hover:text-[#1d1d1f] dark:hover:text-[#f5f5f7] border border-black/[0.05] dark:border-white/[0.06] backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(255,255,255,0.05)] transition-all duration-300 ease-out active:scale-90">
               <MessageSquare size={19} strokeWidth={1.8} />
               <span className="text-[13px] font-medium tracking-tight">{t.chats}</span>
             </a>
           </Link>
           <Link href="/wall">
-            <a className="flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-white/95 dark:bg-[#2c2c2e]/95 text-[#1d1d1f] dark:text-[#f5f5f7] shadow-[0_4px_16px_rgba(0,0,0,0.08)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(255,255,255,0.12)] border border-black/[0.06] dark:border-white/[0.1] backdrop-blur-xl transition-all duration-300 ease-out active:scale-90 animate-in zoom-in-95">
+            <a className="flex-1 flex items-center justify-center gap-2 py-2.5 px-5 rounded-full bg-white/95 dark:bg-[#2c2c2e]/95 text-[#1d1d1f] dark:text-[#f5f5f7] shadow-[0_8px_24px_rgba(0,0,0,0.1)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.12)] border border-black/[0.06] dark:border-white/[0.1] backdrop-blur-xl transition-all duration-300 ease-out active:scale-90 animate-in zoom-in-95">
               <Users size={19} fill="currentColor" strokeWidth={1.8} />
               <span className="text-[13px] font-semibold tracking-tight">{t.wall}</span>
             </a>
