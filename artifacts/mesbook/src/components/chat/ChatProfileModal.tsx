@@ -54,6 +54,7 @@ interface ChatProfileModalProps {
   toggleAdmin: (userId: string | number, currentRole: string) => void;
   chatMedia: string[];
   openLightbox: (url: string) => void;
+  openAvatarLightbox: (url: string) => void;
   chatFiles: { url: string; name: string; size: string; date: string }[];
   chatLinks: string[];
 }
@@ -97,10 +98,13 @@ export const ChatProfileModal = ({
   toggleAdmin,
   chatMedia,
   openLightbox,
+  openAvatarLightbox,
   chatFiles,
   chatLinks
 }: ChatProfileModalProps) => {
   if (!showProfile || !chatInfo?.participant) return null;
+
+  const hasMainAvatar = Boolean(chatInfo.participant.avatarUrl && chatInfo.participant.avatarUrl.length > 5);
 
   return (
     <div className="fixed inset-0 z-[150] bg-[#f5f5f7] dark:bg-[#161618] flex flex-col animate-in slide-in-from-bottom duration-300 ease-out overflow-y-auto" onClick={() => setIsProfileMenuOpen(false)}>
@@ -172,8 +176,16 @@ export const ChatProfileModal = ({
         </div>
       ) : (
         <div className="flex flex-col items-center pt-2 pb-4">
-          <div className="w-[100px] h-[100px] rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.05)] bg-[#e5e5ea] dark:bg-[#333336] flex items-center justify-center overflow-hidden mb-3">
-            {chatInfo.participant.avatarUrl && chatInfo.participant.avatarUrl.length > 5 ? <img src={chatInfo.participant.avatarUrl} loading="lazy" decoding="async" className="w-full h-full object-cover" /> : <span className="text-[36px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">{chatInfo.participant.displayName?.charAt(0).toUpperCase()}</span>}
+          <div
+            onClick={(e) => {
+              if (hasMainAvatar) {
+                e.stopPropagation();
+                openAvatarLightbox(chatInfo.participant.avatarUrl);
+              }
+            }}
+            className={`w-[100px] h-[100px] rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.05)] bg-[#e5e5ea] dark:bg-[#333336] flex items-center justify-center overflow-hidden mb-3 ${hasMainAvatar ? 'cursor-pointer active:scale-95 transition-transform' : ''}`}
+          >
+            {hasMainAvatar ? <img src={chatInfo.participant.avatarUrl} loading="lazy" decoding="async" className="w-full h-full object-cover" /> : <span className="text-[36px] font-medium text-[#1d1d1f] dark:text-[#f5f5f7]">{chatInfo.participant.displayName?.charAt(0).toUpperCase()}</span>}
           </div>
           <h2 className="text-[22px] font-bold text-[#1d1d1f] dark:text-[#f5f5f7] px-4 text-center tracking-tight">{chatInfo.participant.displayName}</h2>
           <p className={`text-[14px] mt-1 ${subtitleColor}`}>{subtitleText}</p>
@@ -242,7 +254,15 @@ export const ChatProfileModal = ({
                   {chatMembers.map(member => (
                     <div key={member.id} className="flex items-center justify-between p-3 border-b border-black/5 dark:border-white/5 last:border-0">
                       <div className="flex items-center gap-3 overflow-hidden">
-                        <div className="w-11 h-11 rounded-full bg-[#e5e5ea] dark:bg-[#333336] shrink-0 flex items-center justify-center font-medium text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] overflow-hidden">
+                        <div
+                          onClick={(e) => {
+                            if (member.avatarUrl && member.avatarUrl.length > 5) {
+                              e.stopPropagation();
+                              openAvatarLightbox(member.avatarUrl);
+                            }
+                          }}
+                          className={`w-11 h-11 rounded-full bg-[#e5e5ea] dark:bg-[#333336] shrink-0 flex items-center justify-center font-medium text-[16px] text-[#1d1d1f] dark:text-[#f5f5f7] overflow-hidden ${member.avatarUrl && member.avatarUrl.length > 5 ? 'cursor-pointer active:scale-95 transition-transform' : ''}`}
+                        >
                           {member.avatarUrl ? <img src={member.avatarUrl} className="w-full h-full object-cover" /> : member.displayName?.charAt(0)}
                         </div>
                         <div className="flex flex-col truncate pr-2">
