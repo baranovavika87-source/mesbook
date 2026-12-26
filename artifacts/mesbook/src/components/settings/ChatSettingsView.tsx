@@ -11,8 +11,6 @@ interface ChatSettingsViewProps {
   setTextSize: (v: number) => void;
   messageRadius: number;
   setMessageRadius: (v: number) => void;
-  showWallTab: boolean;
-  setShowWallTab: (v: boolean) => void;
 }
 
 export const ChatSettingsView = ({
@@ -25,9 +23,7 @@ export const ChatSettingsView = ({
   textSize,
   setTextSize,
   messageRadius,
-  setMessageRadius,
-  showWallTab,
-  setShowWallTab
+  setMessageRadius
 }: ChatSettingsViewProps) => (
   <div className="flex flex-col h-[100dvh] bg-[#f5f5f7] dark:bg-[#161618] transition-colors duration-300 font-sans animate-in slide-in-from-right-8 duration-300 ease-out overflow-y-auto">
     <header className="flex items-center justify-between px-4 pt-12 pb-4 sticky top-0 bg-[#f5f5f7]/80 dark:bg-[#161618]/80 backdrop-blur-xl z-10 border-b border-black/5 dark:border-white/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)]">
@@ -147,34 +143,6 @@ export const ChatSettingsView = ({
             />
 
             <div className="w-6 h-6 bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-full" />
-          </div>
-        </div>
-      </div>
-
-      <div className="px-4 mt-4">
-        <div className="bg-white dark:bg-[#222224] rounded-[24px] shadow-[0_2px_15px_rgba(0,0,0,0.03)] dark:shadow-none border border-black/5 dark:border-white/5 p-5 flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-[#86868b] dark:text-[#98989d] uppercase tracking-wider">
-              {t.showWallTab}
-            </span>
-            <button
-              onClick={() => {
-                const newValue = !showWallTab;
-                setShowWallTab(newValue);
-                localStorage.setItem('mesbook_show_wall_tab', newValue ? 'true' : 'false');
-              }}
-              className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
-                showWallTab
-                  ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7]'
-                  : 'bg-[#e5e5ea] dark:bg-[#333336]'
-              }`}
-            >
-              <span
-                className={`inline-block h-6 w-6 transform rounded-full bg-white dark:bg-[#1d1d1f] transition-transform ${
-                  showWallTab ? 'translate-x-5' : 'translate-x-1'
-                }`}
-              />
-            </button>
           </div>
         </div>
       </div>
