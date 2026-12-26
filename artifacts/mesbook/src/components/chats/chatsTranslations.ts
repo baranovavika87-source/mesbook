@@ -38,7 +38,15 @@ export const translations = {
     areTyping: "печатают...",
     cancel: "Отмена",
     connecting: "Соединение...",
-    updating: "Обновление..."
+    updating: "Обновление...",
+    filterAll: "Все",
+    filterPrivate: "Личные",
+    filterGroups: "Группы",
+    filterChannels: "Каналы",
+    pin: "Закрепить",
+    unpin: "Открепить",
+    mute: "Тихо",
+    unmute: "Звук"
   },
   en: {
     chats: "Chats",
@@ -79,6 +87,14 @@ export const translations = {
     areTyping: "are typing...",
     cancel: "Cancel",
     connecting: "Connecting...",
-    updating: "Updating..."
+    updating: "Updating...",
+    filterAll: "All",
+    filterPrivate: "Private",
+    filterGroups: "Groups",
+    filterChannels: "Channels",
+    pin: "Pin",
+    unpin: "Unpin",
+    mute: "Mute",
+    unmute: "Unmute"
   }
 };
