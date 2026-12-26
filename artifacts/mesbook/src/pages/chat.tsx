@@ -8,6 +8,7 @@ import {
   Paperclip,
   Camera,
   ChevronRight,
+  ChevronDown,
   MessageCircle,
   Reply,
   Mic,
@@ -58,6 +59,8 @@ export default function ChatPage() {
   const [textSize, setTextSize] = useState(16);
   const [wallpaper, setWallpaper] = useState('');
   const [profileTab, setProfileTab] = useState<'members' | 'media' | 'files' | 'links'>(isGroupOrChannel && !isSavedChat ? 'members' : 'media');
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [mediaPreviews, setMediaPreviews] = useState<string[]>([]);
@@ -83,6 +86,10 @@ export default function ChatPage() {
   const uploadAbortMap = useRef<Record<number, () => void>>({});
 
   const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
+  const highlightTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const hasLoadedMessagesRef = useRef(false);
+
   const [isBlocked, setIsBlocked] = useState<boolean>(() => {
     return localStorage.getItem(`mesbook_blocked_${currentUserId}_${chatId}`) === '1';
   });
@@ -109,6 +116,11 @@ export default function ChatPage() {
     }
   }, []);
 
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+
   const outboxKey = `mesbook_outbox_${currentUserId}_${chatId}`;
   const cacheKey = isSavedChat ? `mesbook_saved_messages_${currentUserId}` : `mesbook_messages_cache_${currentUserId}_${chatId}`;
   const pinnedStorageKey = `mesbook_pinned_${currentUserId}_${chatId}`;
@@ -130,6 +142,8 @@ export default function ChatPage() {
   };
 
   useEffect(() => {
+    hasLoadedMessagesRef.current = false;
+    deletedIdsRef.current.clear();
     const fetchLocalEncryptedMessages = async () => {
       if (isSavedChat) {
         let localArr: any[] = [];
@@ -141,6 +155,7 @@ export default function ChatPage() {
           saveSecureData(cacheKey, localArr);
           setMessages(localArr.map((m: any) => ({ ...m, isSending: false })));
         }
+        hasLoadedMessagesRef.current = true;
         return;
       }
       const decryptedData = await loadSecureData(cacheKey);
@@ -150,14 +165,15 @@ export default function ChatPage() {
       if (baseMsgs.length > 0 || pendingMsgs.length > 0) {
         setMessages((prev) => prev.length === 0 ? [...baseMsgs, ...pendingMsgs] : prev);
       }
+      hasLoadedMessagesRef.current = true;
     };
     fetchLocalEncryptedMessages();
   }, [chatId, currentUserId, isSavedChat]);
 
   useEffect(() => {
-    if (!isSavedChat && messages.length > 0) {
+    if (!isSavedChat && hasLoadedMessagesRef.current) {
       const confirmedMsgs = messages.filter(m => !m.isSending);
-      if (confirmedMsgs.length > 0) saveSecureData(cacheKey, confirmedMsgs);
+      saveSecureData(cacheKey, confirmedMsgs);
     }
   }, [messages, chatId, currentUserId, isSavedChat]);
 
@@ -228,6 +244,14 @@ export default function ChatPage() {
     setContextMenu(null);
   };
 
+  const openAvatarLightbox = (url: string) => {
+    if (!url) return;
+    setZoomScale(1);
+    setZoomPos({ x: 0, y: 0 });
+    setLightboxData({ urls: [url], index: 0 });
+    setContextMenu(null);
+  };
+
   const handleLightboxTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -285,8 +309,6 @@ export default function ChatPage() {
 
   const [swipeState, setSwipeState] = useState<{ id: number | null, offset: number }>({ id: null, offset: 0 });
   const swipeTouchRef = useRef<{ id: number, x: number, y: number, item: any, locked: 'h' | 'v' | null, vibrated: boolean } | null>(null);
-
-  const [deletingIds, setDeletingIds] = useState<Set<number>>(new Set());
 
   const handleMsgSwipeStart = (e: React.TouchEvent, msg: any) => {
     if (e.touches.length !== 1) return;
@@ -448,8 +470,27 @@ export default function ChatPage() {
     const el = document.getElementById(`msg-${msgId}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setHighlightedMsgId(msgId);
-      setTimeout(() => setHighlightedMsgId(null), 2000);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      setHighlightedMsgId(null);
+      requestAnimationFrame(() => {
+        setHighlightedMsgId(msgId);
+        highlightTimerRef.current = setTimeout(() => {
+          setHighlightedMsgId(null);
+        }, 1800);
+      });
+    }
+  };
+
+  const handleMessagesScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollToBottom(distanceFromBottom > 180);
+  };
+
+  const scrollToBottomSmooth = () => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
     }
   };
 
@@ -495,7 +536,14 @@ export default function ChatPage() {
   const loadComments = async (targetChatId: any, messageId: number) => {
     try {
       const commRes = await fetch(`/api/chats/${targetChatId}/messages/${messageId}/comments`, { headers: { 'Authorization': 'Bearer ' + currentUserId } });
-      if (commRes.ok) setThreadComments(await commRes.json());
+      if (commRes.ok) {
+        const commData = await commRes.json();
+        setThreadComments(
+          Array.isArray(commData)
+            ? commData.filter((c: any) => !deletedIdsRef.current.has(String(c.id)))
+            : []
+        );
+      }
     } catch (e) {}
   };
 
@@ -505,6 +553,7 @@ export default function ChatPage() {
         const localSaved = JSON.parse(localStorage.getItem(`mesbook_saved_messages_${currentUserId}`) || '[]');
         setMessages(localSaved.map((m: any) => ({ ...m, isSending: false })));
       } catch (e) {}
+      hasLoadedMessagesRef.current = true;
       setIsLoadingRole(false);
       return;
     }
@@ -528,18 +577,23 @@ export default function ChatPage() {
       const msgRes = await fetch('/api/chats/' + chatId + '/messages', { headers: { 'Authorization': 'Bearer ' + currentUserId } });
       if (msgRes.ok) {
         const data = await msgRes.json();
-        const serverMsgs = Array.isArray(data.messages) ? data.messages : [];
-        const pendingOutbox = (await loadSecureData(outboxKey)) || [];
+        const serverMsgs = (Array.isArray(data.messages) ? data.messages : []).filter(
+          (m: any) => !deletedIdsRef.current.has(String(m.id))
+        );
+        const pendingOutbox = ((await loadSecureData(outboxKey)) || []).filter(
+          (m: any) => !deletedIdsRef.current.has(String(m.id))
+        );
+        hasLoadedMessagesRef.current = true;
         setMessages([...serverMsgs, ...pendingOutbox.map((m: any) => ({ ...m, isSending: true }))]);
 
         let savedPins: any[] = [];
         try { savedPins = JSON.parse(localStorage.getItem(pinnedStorageKey) || '[]'); } catch (e) {}
-        if (data.pinnedMessage) {
+        if (data.pinnedMessage && !deletedIdsRef.current.has(String(data.pinnedMessage.id))) {
           const exists = savedPins.some(p => p.id === data.pinnedMessage.id);
           if (!exists) savedPins = [...savedPins, data.pinnedMessage];
         }
-        if (serverMsgs.length > 0 && savedPins.length > 0) {
-          const serverIds = new Set(serverMsgs.map((m: any) => m.id));
+        const serverIds = new Set(serverMsgs.map((m: any) => m.id));
+        if (savedPins.length > 0) {
           savedPins = savedPins.filter(p => serverIds.has(p.id)).map(p => serverMsgs.find((m: any) => m.id === p.id) || p);
         }
         persistPinnedMessages(savedPins);
@@ -550,7 +604,14 @@ export default function ChatPage() {
 
   useEffect(() => { loadData(); }, [chatId, activeThread]);
 
-  const forceScrollToBottom = () => { setTimeout(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, 10); };
+  const forceScrollToBottom = () => {
+    setTimeout(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        setShowScrollToBottom(false);
+      }
+    }, 10);
+  };
   useEffect(() => { forceScrollToBottom(); }, [messages.length]);
 
   useEffect(() => {
@@ -1091,44 +1152,58 @@ export default function ChatPage() {
   };
 
   const deleteMessage = async (msgId: number, isComment = false) => {
-    try {
-      setDeletingIds(prev => new Set(prev).add(msgId));
+    const strId = String(msgId);
+    deletedIdsRef.current.add(strId);
 
-      setTimeout(async () => {
-        try {
-          if (isSavedChat && !isComment) {
-            const updated = messages.filter(m => m.id !== msgId);
-            syncSavedMessages(updated);
-            if (pinnedMessages.some(p => p.id === msgId)) {
-              persistPinnedMessages(pinnedMessages.filter(p => p.id !== msgId));
-            }
-            setDeletingIds(prev => { const next = new Set(prev); next.delete(msgId); return next; });
-            return;
-          }
-          if (!isComment) {
-            if (pinnedMessages.some(p => p.id === msgId)) {
-              persistPinnedMessages(pinnedMessages.filter(p => p.id !== msgId));
-            }
-            const latestOutbox = (await loadSecureData(outboxKey)) || [];
-            if (latestOutbox.some((m: any) => m.id === msgId)) {
-              await saveSecureData(outboxKey, latestOutbox.filter((m: any) => m.id !== msgId));
-              setMessages(prev => prev.filter(m => m.id !== msgId));
-              setDeletingIds(prev => { const next = new Set(prev); next.delete(msgId); return next; });
-              return;
-            }
-          }
-          const targetChatId = isComment && activeThread ? (activeThread.chatId || chatId) : chatId;
-          await fetch(`/api/chats/${targetChatId}/messages/${msgId}`, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + currentUserId } });
-          if (isComment && activeThread) loadComments(targetChatId, activeThread.id);
-          else loadData();
-          setDeletingIds(prev => { const next = new Set(prev); next.delete(msgId); return next; });
-        } catch (e) {
-          setDeletingIds(prev => { const next = new Set(prev); next.delete(msgId); return next; });
+    if (isComment) {
+      setThreadComments(prev => prev.filter(c => String(c.id) !== strId));
+    } else {
+      if (expandedVideoMsgId === msgId) setExpandedVideoMsgId(null);
+      if (replyingTo && String(replyingTo.id) === strId) setReplyingTo(null);
+      if (editingMsg && String(editingMsg.id) === strId) {
+        setEditingMsg(null);
+        setContent('');
+      }
+
+      if (pinnedMessages.some(p => String(p.id) === strId)) {
+        const updatedPins = pinnedMessages.filter(p => String(p.id) !== strId);
+        persistPinnedMessages(updatedPins);
+      }
+
+      if (isSavedChat) {
+        setMessages(prev => {
+          const updated = prev.filter(m => String(m.id) !== strId).map(m => ({ ...m, isSending: false }));
+          try { localStorage.setItem(`mesbook_saved_messages_${currentUserId}`, JSON.stringify(updated)); } catch (e) {}
+          saveSecureData(`mesbook_saved_messages_${currentUserId}`, updated);
+          return updated;
+        });
+        return;
+      }
+
+      setMessages(prev => {
+        const updated = prev.filter(m => String(m.id) !== strId);
+        saveSecureData(cacheKey, updated.filter(m => !m.isSending));
+        return updated;
+      });
+
+      try {
+        const latestOutbox = (await loadSecureData(outboxKey)) || [];
+        if (latestOutbox.some((m: any) => String(m.id) === strId)) {
+          await saveSecureData(outboxKey, latestOutbox.filter((m: any) => String(m.id) !== strId));
+          return;
         }
-      }, 300);
-    } catch (e) {
-      setDeletingIds(prev => { const next = new Set(prev); next.delete(msgId); return next; });
+      } catch (e) {}
     }
+
+    try {
+      const targetChatId = isComment && activeThread ? (activeThread.chatId || chatId) : chatId;
+      await fetch(`/api/chats/${targetChatId}/messages/${msgId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': 'Bearer ' + currentUserId }
+      });
+      if (isComment && activeThread) await loadComments(targetChatId, activeThread.id);
+      else await loadData();
+    } catch (e) {}
   };
 
   const openGlobalMenu = (e: React.MouseEvent | React.TouchEvent, item: any, type: 'message' | 'comment') => {
@@ -1214,7 +1289,7 @@ export default function ChatPage() {
   };
 
   const lastSeen = chatInfo?.participant?.lastSeen;
-  const isOnline = lastSeen ? (Date.now() - lastSeen < 30000) : false;
+  const isOnline = lastSeen ? (nowTick - lastSeen < 30000) : false;
   let subtitleText = "";
   let subtitleColor = "text-[#86868b] dark:text-[#98989d]";
 
@@ -1298,6 +1373,16 @@ export default function ChatPage() {
     setLocation('/');
   };
 
+  const findQuotedMessage = (currentMsgId: number, rawQuote: string) => {
+    const targetText = rawQuote.trim().toLowerCase();
+    if (!targetText) return null;
+    return messages.slice().reverse().find(m => {
+      if (m.id === currentMsgId) return false;
+      const norm = (parseContent(m.content).text || '').split(NL).join(' ').trim().toLowerCase();
+      return norm.includes(targetText);
+    });
+  };
+
   const activeThreadContent = activeThread ? parseContent(activeThread.content) : null;
   const safePinIdx = pinnedMessages.length > 0 ? Math.min(activePinnedIndex, pinnedMessages.length - 1) : 0;
   const currentPinnedMsg = pinnedMessages[safePinIdx] || pinnedMessages[0];
@@ -1361,7 +1446,12 @@ export default function ChatPage() {
       />
 
       {/* ОСНОВНАЯ ЛЕНТА СООБЩЕНИЙ */}
-      <main ref={scrollRef} className="flex-1 overflow-y-auto p-4 pb-4 relative" onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setShowFileQuickBtn(false); }}>
+      <main
+        ref={scrollRef}
+        onScroll={handleMessagesScroll}
+        className="flex-1 overflow-y-auto p-4 pb-4 relative"
+        onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setShowFileQuickBtn(false); }}
+      >
         <div className="flex flex-col w-full max-w-full">
           {(() => {
             let lastDateStr = '';
@@ -1389,7 +1479,7 @@ export default function ChatPage() {
                 <div
                   key={msg.id}
                   id={`msg-${msg.id}`}
-                  className="flex flex-col w-full mb-1.5 relative z-10 animate-in slide-in-from-bottom-2 fade-in duration-300 ease-out cursor-pointer"
+                  className={`flex flex-col w-full mb-1.5 relative animate-in slide-in-from-bottom-2 fade-in duration-300 ease-out cursor-pointer ${isHighlighted ? 'z-30' : 'z-10'}`}
                   onClick={(e) => openGlobalMenu(e, msg, 'message')}
                   onContextMenu={(e) => { e.preventDefault(); openGlobalMenu(e, msg, 'message'); }}
                   onTouchStart={(e) => handleMsgSwipeStart(e, msg)}
@@ -1403,7 +1493,7 @@ export default function ChatPage() {
                   )}
 
                   <div
-                    className={`flex flex-col max-w-[85%] sm:max-w-[420px] ${isChannel ? 'mr-auto' : (isMe ? 'ml-auto items-end' : 'mr-auto items-start')} relative transition-all duration-500`}
+                    className={`flex flex-col ${isOnlyVideoNote ? 'max-w-[92vw]' : 'max-w-[85%] sm:max-w-[420px]'} ${isChannel ? 'mr-auto' : (isMe ? 'ml-auto items-end' : 'mr-auto items-start')} relative transition-all duration-300`}
                     style={{
                       transform: `translate3d(${currentSwipeOffset}px, 0, 0)`,
                       transition: isSwiping ? 'none' : 'transform 0.25s cubic-bezier(0.2, 0.9, 0.2, 1)'
@@ -1424,8 +1514,8 @@ export default function ChatPage() {
 
                     <div
                       className={isOnlyVideoNote
-                        ? `relative flex flex-col cursor-pointer bg-transparent transition-all duration-500 rounded-full ${isHighlighted ? 'ring-4 ring-[#1d1d1f]/40 dark:ring-[#f5f5f7]/40 scale-[1.03]' : ''} ${deletingIds.has(msg.id) ? 'opacity-0 scale-95 origin-center' : ''}`
-                        : `shadow-sm relative flex flex-col min-w-[72px] ${hasMedia ? 'w-[75vw] max-w-[320px]' : 'w-fit max-w-full'} cursor-pointer overflow-hidden transition-all duration-300 ${isChannel ? 'bg-white dark:bg-[#222224] text-[#1d1d1f] dark:text-[#f5f5f7] rounded-[22px] rounded-tl-[6px] border border-black/5 dark:border-white/5' : (isMe ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] rounded-[18px] rounded-tr-[4px]' : 'bg-white dark:bg-[#222224] text-[#1d1d1f] dark:text-[#f5f5f7] rounded-[18px] rounded-tl-[4px] border border-black/5 dark:border-white/5')} ${isHighlighted ? 'ring-2 ring-[#1d1d1f] dark:ring-[#f5f5f7] scale-[1.02]' : ''} ${deletingIds.has(msg.id) ? 'opacity-0 scale-95 origin-center' : ''}`
+                        ? `relative flex flex-col cursor-pointer bg-transparent transition-all duration-300 ease-out rounded-full ${isHighlighted ? 'ring-[3px] ring-[#1d1d1f] dark:ring-white ring-offset-[4px] ring-offset-[#f5f5f7] dark:ring-offset-[#161618] shadow-[0_12px_34px_rgba(0,0,0,0.28)] dark:shadow-[0_12px_34px_rgba(255,255,255,0.24)] scale-[1.07]' : ''}`
+                        : `shadow-sm relative flex flex-col min-w-[72px] ${hasMedia ? 'w-[75vw] max-w-[320px]' : 'w-fit max-w-full'} cursor-pointer overflow-hidden transition-all duration-300 ease-out ${isChannel ? 'bg-white dark:bg-[#222224] text-[#1d1d1f] dark:text-[#f5f5f7] rounded-[22px] rounded-tl-[6px] border border-black/5 dark:border-white/5' : (isMe ? 'bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] rounded-[18px] rounded-tr-[4px]' : 'bg-white dark:bg-[#222224] text-[#1d1d1f] dark:text-[#f5f5f7] rounded-[18px] rounded-tl-[4px] border border-black/5 dark:border-white/5')} ${isHighlighted ? 'ring-[2.5px] ring-[#1d1d1f] dark:ring-white ring-offset-[3px] ring-offset-[#f5f5f7] dark:ring-offset-[#161618] shadow-[0_12px_34px_rgba(0,0,0,0.26)] dark:shadow-[0_12px_34px_rgba(255,255,255,0.22)] scale-[1.06]' : ''}`
                       }
                       onClick={(e) => openGlobalMenu(e, msg, 'message')}
                     >
@@ -1441,8 +1531,7 @@ export default function ChatPage() {
                           className="px-2.5 pt-2 pb-1"
                           onClick={(e) => {
                             e.stopPropagation();
-                            const targetText = (replyBody || quotedText).trim();
-                            const found = messages.slice().reverse().find(m => m.id !== msg.id && parseContent(m.content).text.includes(targetText));
+                            const found = findQuotedMessage(msg.id, replyBody || quotedText);
                             if (found) handleScrollToMsg(found.id);
                           }}
                         >
@@ -1479,6 +1568,7 @@ export default function ChatPage() {
 
                       {(videoNoteUrl || isVideoNoteLoading) && (() => {
                         const isUploadingThis = Boolean(msg.isUploadingMedia) || isVideoNoteLoading;
+                        const isExpanded = expandedVideoMsgId === msg.id;
                         const prog = uploadProgressMap[msg.id] || 15;
                         const circ = 150.8;
                         const offset = circ - (circ * Math.min(100, Math.max(8, prog))) / 100;
@@ -1486,51 +1576,53 @@ export default function ChatPage() {
                         return (
                           <div className={`${isOnlyVideoNote ? '' : 'p-1.5'} flex justify-center`}>
                             <div
-                              className={`relative inline-block w-[240px] h-[240px] rounded-full transition-transform duration-300 ease-out cursor-pointer overflow-hidden ${expandedVideoMsgId === msg.id ? 'scale-[1.15] z-50 shadow-xl' : 'scale-100 z-10 shadow-sm'} bg-black`}
-                              onClick={(e) => { e.stopPropagation(); setExpandedVideoMsgId(expandedVideoMsgId === msg.id ? null : msg.id); }}
+                              className={`relative inline-block transition-all duration-300 ease-out cursor-pointer ${
+                                isExpanded
+                                  ? 'w-[min(325px,84vw)] h-[min(325px,84vw)] z-50'
+                                  : 'w-[225px] h-[225px] z-10'
+                              }`}
+                              onClick={(e) => { e.stopPropagation(); setExpandedVideoMsgId(isExpanded ? null : msg.id); }}
                             >
-                              {videoNoteUrl && videoNoteUrl !== 'loading' && (
-                                <video src={videoNoteUrl} autoPlay loop muted playsInline className="w-full h-full rounded-full object-cover" />
-                              )}
+                              <div className={`w-full h-full rounded-full overflow-hidden bg-black relative ${isExpanded ? 'shadow-2xl' : 'shadow-sm'}`}>
+                                {videoNoteUrl && videoNoteUrl !== 'loading' && (
+                                  <video src={videoNoteUrl} autoPlay loop muted playsInline className="w-full h-full rounded-full object-cover" />
+                                )}
 
-                              {isUploadingThis && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                                  <button
-                                    onClick={(e) => { e.stopPropagation(); cancelMediaUpload(msg.id); }}
-                                    className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center text-white relative active:scale-90 transition-transform"
-                                  >
-                                    <svg className="absolute inset-0 w-14 h-14 -rotate-90 pointer-events-none" viewBox="0 0 56 56">
-                                      <circle cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5" className="opacity-20" />
-                                      <circle
-                                        cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5"
-                                        strokeLinecap="round"
-                                        strokeDasharray={circ}
-                                        strokeDashoffset={offset}
-                                        className="transition-all duration-200"
-                                      />
-                                    </svg>
-                                    <X size={22} strokeWidth={2.5} className="relative z-10" />
-                                  </button>
-                                </div>
-                              )}
+                                {isUploadingThis && (
+                                  <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); cancelMediaUpload(msg.id); }}
+                                      className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center text-white relative active:scale-90 transition-transform"
+                                    >
+                                      <svg className="absolute inset-0 w-14 h-14 -rotate-90 pointer-events-none" viewBox="0 0 56 56">
+                                        <circle cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5" className="opacity-20" />
+                                        <circle
+                                          cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5"
+                                          strokeLinecap="round"
+                                          strokeDasharray={circ}
+                                          strokeDashoffset={offset}
+                                          className="transition-all duration-200"
+                                        />
+                                      </svg>
+                                      <X size={22} strokeWidth={2.5} className="relative z-10" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
 
-                              {expandedVideoMsgId !== msg.id && (
-                                <div className="absolute bottom-3 left-3 bg-black/45 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md">
-                                  <span>{formatSecTimer(fixedDuration)}</span>
-                                  <span className="text-[14px] leading-none">•</span>
-                                </div>
-                              )}
+                              <div className="absolute bottom-1 left-1 z-20 bg-black/55 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md pointer-events-none shadow-sm">
+                                <span>{formatSecTimer(fixedDuration)}</span>
+                                <span className="text-[14px] leading-none">•</span>
+                              </div>
 
-                              {expandedVideoMsgId !== msg.id && (
-                                <div className="absolute bottom-3 right-3 bg-black/45 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md">
-                                  <span>{timeStr}</span>
-                                  {isMe && !isChannel && (
-                                    (isUploadingThis || msg.isSending)
-                                      ? <Clock size={11} strokeWidth={2.5} className="ml-0.5" />
-                                      : <div className="flex -space-x-1 ml-0.5"><Check size={10} strokeWidth={3} />{isMsgRead(msg, isSavedChat) ? <Check size={10} strokeWidth={3} /> : null}</div>
-                                  )}
-                                </div>
-                              )}
+                              <div className="absolute bottom-1 right-1 z-20 bg-black/55 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md pointer-events-none shadow-sm">
+                                <span>{timeStr}</span>
+                                {isMe && !isChannel && (
+                                  (isUploadingThis || msg.isSending)
+                                    ? <Clock size={11} strokeWidth={2.5} className="ml-0.5" />
+                                    : <div className="flex -space-x-1 ml-0.5"><Check size={10} strokeWidth={3} />{isMsgRead(msg, isSavedChat) ? <Check size={10} strokeWidth={3} /> : null}</div>
+                                )}
+                              </div>
                             </div>
                           </div>
                         );
@@ -1595,8 +1687,7 @@ export default function ChatPage() {
                               className={`mb-1.5 px-2.5 py-1.5 rounded-[10px] border-l-[3px] flex flex-col cursor-pointer hover:opacity-80 transition-opacity ${isMe && !isChannel ? 'bg-white/15 dark:bg-black/10 border-white dark:border-[#1d1d1f]' : 'bg-black/[0.05] dark:bg-white/[0.08] border-[#1d1d1f] dark:border-[#f5f5f7]'}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const targetText = (replyBody || quotedText).trim();
-                                const found = messages.slice().reverse().find(m => m.id !== msg.id && parseContent(m.content).text.includes(targetText));
+                                const found = findQuotedMessage(msg.id, replyBody || quotedText);
                                 if (found) handleScrollToMsg(found.id);
                               }}
                             >
@@ -1678,6 +1769,18 @@ export default function ChatPage() {
           })()}
         </div>
       </main>
+
+      {/* КНОПКА ПРОКРУТКИ В КОНЕЦ ПЕРЕПИСКИ */}
+      {!activeThread && showScrollToBottom && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); scrollToBottomSmooth(); }}
+          className="fixed right-4 bottom-[88px] z-30 w-[44px] h-[44px] rounded-full bg-white/90 dark:bg-[#222224]/90 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-[0_6px_22px_rgba(0,0,0,0.14)] dark:shadow-[0_6px_22px_rgba(0,0,0,0.45)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-all animate-in fade-in zoom-in-90 duration-200"
+          aria-label="В конец переписки"
+        >
+          <ChevronDown size={22} strokeWidth={2.3} />
+        </button>
+      )}
 
       {/* ПАНЕЛЬ ОТПРАВКИ СООБЩЕНИЯ */}
       {!activeThread && (
@@ -1825,6 +1928,7 @@ export default function ChatPage() {
         toggleAdmin={toggleAdmin}
         chatMedia={chatMedia}
         openLightbox={openLightbox}
+        openAvatarLightbox={openAvatarLightbox}
         chatFiles={chatFiles}
         chatLinks={chatLinks}
       />
