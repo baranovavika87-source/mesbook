@@ -11,6 +11,8 @@ export const translations = {
     notificationsSub: "Звуки, звонки, счётчик сообщений",
     language: "Язык",
     languageSub: "Русский",
+    additionalSettings: "Дополнительные настройки",
+    additionalSettingsSub: "Вкладка «Стена» и другие функции",
     logout: "Выйти из аккаунта",
     name: "Имя",
     username: "Никнейм (@username)",
@@ -29,7 +31,8 @@ export const translations = {
     previewText: "Привет, как твои дела?",
     previewTime: "12:34",
     messageRadius: "Скругление сообщений",
-    showWallTab: "Показывать вкладку Стена"
+    showWallTab: "Вкладка «Стена» в чатах",
+    showWallTabDesc: "Отображать кнопку перехода на «Стену» в нижней панели"
   },
   en: {
     settings: "Settings",
@@ -43,6 +46,8 @@ export const translations = {
     notificationsSub: "Sounds, calls, message counter",
     language: "Language",
     languageSub: "English",
+    additionalSettings: "Additional Settings",
+    additionalSettingsSub: "Wall tab and extra features",
     logout: "Log Out",
     name: "Name",
     username: "Username (@username)",
@@ -61,6 +66,7 @@ export const translations = {
     previewText: "Hi, how are you?",
     previewTime: "12:34",
     messageRadius: "Message Corner Radius",
-    showWallTab: "Show Wall Tab"
+    showWallTab: "Wall Tab in Chats",
+    showWallTabDesc: "Show the Wall button in the bottom navigation bar"
   }
 };
