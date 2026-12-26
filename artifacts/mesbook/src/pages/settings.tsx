@@ -7,15 +7,17 @@ import {
   Lock,
   Bell,
   Globe,
-  Image as ImageIcon
+  Image as ImageIcon,
+  SlidersHorizontal
 } from 'lucide-react';
 import { translations } from '../components/settings/settingsTranslations';
 import { SettingItem } from '../components/settings/SettingItem';
 import { LanguageView } from '../components/settings/LanguageView';
 import { EditProfileView } from '../components/settings/EditProfileView';
 import { ChatSettingsView } from '../components/settings/ChatSettingsView';
+import { AdditionalSettingsView } from '../components/settings/AdditionalSettingsView';
 
-type ViewState = 'main' | 'edit' | 'privacy' | 'language' | 'chat_settings';
+type ViewState = 'main' | 'edit' | 'privacy' | 'language' | 'chat_settings' | 'additional';
 
 export default function SettingsPage() {
   const [currentUser, setCurrentUser] = useState<any>(() => {
@@ -260,6 +262,15 @@ export default function SettingsPage() {
         setTextSize={setTextSize}
         messageRadius={messageRadius}
         setMessageRadius={setMessageRadius}
+      />
+    );
+  }
+
+  if (activeView === 'additional') {
+    return (
+      <AdditionalSettingsView
+        t={t}
+        onBack={() => setActiveView('main')}
         showWallTab={showWallTab}
         setShowWallTab={setShowWallTab}
       />
@@ -342,6 +353,14 @@ export default function SettingsPage() {
               title={t.language}
               subtitle={lang === 'ru' ? t.russian : t.english}
               onClick={() => setActiveView('language')}
+              hasBorder={true}
+            />
+
+            <SettingItem
+              icon={<SlidersHorizontal size={20} strokeWidth={2.5} />}
+              title={t.additionalSettings}
+              subtitle={t.additionalSettingsSub}
+              onClick={() => setActiveView('additional')}
               hasBorder={false}
             />
           </div>
