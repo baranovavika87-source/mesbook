@@ -26,7 +26,6 @@ import {
   DOUBLE_NL,
   getUserId,
   uploadWithProgress,
-  formatSecTimer,
   declOfNum,
   formatLastSeen,
   isMsgRead,
@@ -35,6 +34,7 @@ import {
   parseContent
 } from '../components/chat/chatUtils';
 import { VoicePlayer } from '../components/chat/VoicePlayer';
+import { VideoNotePlayer } from '../components/chat/VideoNotePlayer';
 import { ChatHeader } from '../components/chat/ChatHeader';
 import { PinnedBar } from '../components/chat/PinnedBar';
 import { ChatModals } from '../components/chat/ChatModals';
@@ -42,6 +42,7 @@ import { ChatProfileModal } from '../components/chat/ChatProfileModal';
 import { ChatCommentsModal } from '../components/chat/ChatCommentsModal';
 
 let socket: any = null;
+const MAX_VIDEO_NOTE_MS = 60000;
 
 export default function ChatPage() {
   const [, params] = useRoute('/chat/:chatId');
@@ -426,9 +427,11 @@ export default function ChatPage() {
   const [recordingMs, setRecordingMs] = useState(0);
 
   const cameraModeRef = useRef<'user' | 'environment'>('user');
+  const activeStreamRef = useRef<MediaStream | null>(null);
   const hiddenVideoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawFrameRef = useRef<number>();
+  const recordingTypeRef = useRef<'voice' | 'video' | null>(null);
 
   const [expandedVideoMsgId, setExpandedVideoMsgId] = useState<number | null>(null);
   const [, setUploadingMsgId] = useState<number | null>(null);
@@ -620,8 +623,27 @@ export default function ChatPage() {
     }
   }, [threadComments]);
 
+  const cleanupRecordingStreams = () => {
+    if (drawFrameRef.current) cancelAnimationFrame(drawFrameRef.current);
+    if (requestRef.current) cancelAnimationFrame(requestRef.current);
+    activeStreamRef.current?.getTracks().forEach(tr => tr.stop());
+    activeStreamRef.current = null;
+    const currentVidStream = hiddenVideoRef.current?.srcObject as MediaStream | null;
+    currentVidStream?.getTracks().forEach(tr => tr.stop());
+    if (hiddenVideoRef.current) hiddenVideoRef.current.srcObject = null;
+  };
+
+  useEffect(() => {
+    return () => cleanupRecordingStreams();
+  }, []);
+
   const animateTimer = () => {
-    setRecordingMs(Date.now() - startTimeRef.current);
+    const elapsed = Date.now() - startTimeRef.current;
+    setRecordingMs(elapsed);
+    if (recordingTypeRef.current === 'video' && elapsed >= MAX_VIDEO_NOTE_MS) {
+      stopRecording(false);
+      return;
+    }
     requestRef.current = requestAnimationFrame(animateTimer);
   };
 
@@ -634,24 +656,35 @@ export default function ChatPage() {
   };
 
   const startRecording = async (type: 'voice' | 'video', mode: 'user' | 'environment' = 'user') => {
+    window.dispatchEvent(new CustomEvent('meso_media_play', { detail: { id: 'recording' } }));
     try {
+      setRecordingMs(0);
       setRecordingType(type);
+      recordingTypeRef.current = type;
+
       if (type === 'voice') {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        let options: any = {};
-        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) options = { mimeType: 'audio/webm;codecs=opus' };
-        else if (MediaRecorder.isTypeSupported('audio/mp4')) options = { mimeType: 'audio/mp4' };
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+        activeStreamRef.current = stream;
+
+        let options: MediaRecorderOptions = { audioBitsPerSecond: 48000 };
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+          options = { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 48000 };
+        } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+          options = { mimeType: 'audio/mp4', audioBitsPerSecond: 48000 };
+        }
 
         const recorder = new MediaRecorder(stream, options);
         chunksRef.current = [];
         recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
         recorder.onstop = async () => {
-          const realDuration = Math.max(1, (Date.now() - startTimeRef.current) / 1000);
+          const realDuration = Math.max(0.5, (Date.now() - startTimeRef.current) / 1000);
           const mimeType = recorder.mimeType || 'audio/webm';
           const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
           const blob = new Blob(chunksRef.current, { type: mimeType });
           const localBlobUrl = URL.createObjectURL(blob);
-          stream.getTracks().forEach(tr => tr.stop());
+          cleanupRecordingStreams();
 
           const tempId = Date.now();
           setUploadingMsgId(tempId);
@@ -689,13 +722,23 @@ export default function ChatPage() {
         requestRef.current = requestAnimationFrame(animateTimer);
       } else {
         cameraModeRef.current = mode;
-        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: mode } });
-        setTimeout(() => {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+            video: { facingMode: mode, width: { ideal: 480 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: mode } });
+        }
+        activeStreamRef.current = stream;
+
+        requestAnimationFrame(() => {
           if (!hiddenVideoRef.current || !canvasRef.current) return;
-          hiddenVideoRef.current.srcObject = videoStream;
+          hiddenVideoRef.current.srcObject = stream;
           hiddenVideoRef.current.muted = true;
           hiddenVideoRef.current.play().catch(() => {});
+
           const ctx = canvasRef.current.getContext('2d');
           const drawFrame = () => {
             if (ctx && hiddenVideoRef.current && hiddenVideoRef.current.readyState >= 2) {
@@ -712,27 +755,30 @@ export default function ChatPage() {
             drawFrameRef.current = requestAnimationFrame(drawFrame);
           };
           drawFrame();
-          let canvasStream;
-          try { canvasStream = (canvasRef.current as any).captureStream(30); } catch (e) { canvasStream = videoStream; }
-          const combinedStream = new MediaStream([canvasStream.getVideoTracks()[0], audioStream.getAudioTracks()[0]]);
-          let options: any = {};
-          if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) options = { mimeType: 'video/webm;codecs=vp8,opus' };
-          else if (MediaRecorder.isTypeSupported('video/mp4')) options = { mimeType: 'video/mp4' };
+
+          let canvasStream: MediaStream;
+          try { canvasStream = (canvasRef.current as any).captureStream(30); } catch (e) { canvasStream = stream; }
+          const audioTrack = stream.getAudioTracks()[0];
+          const videoTrack = canvasStream.getVideoTracks()[0] || stream.getVideoTracks()[0];
+          const combinedStream = new MediaStream([videoTrack, ...(audioTrack ? [audioTrack] : [])]);
+
+          let options: MediaRecorderOptions = { videoBitsPerSecond: 650000, audioBitsPerSecond: 64000 };
+          if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) {
+            options = { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: 650000, audioBitsPerSecond: 64000 };
+          } else if (MediaRecorder.isTypeSupported('video/mp4')) {
+            options = { mimeType: 'video/mp4', videoBitsPerSecond: 650000, audioBitsPerSecond: 64000 };
+          }
 
           const recorder = new MediaRecorder(combinedStream, options);
           chunksRef.current = [];
           recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
           recorder.onstop = async () => {
-            const realDuration = Math.max(1, (Date.now() - startTimeRef.current) / 1000);
+            const realDuration = Math.max(0.5, (Date.now() - startTimeRef.current) / 1000);
             const mimeType = recorder.mimeType || 'video/webm';
             const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
             const blob = new Blob(chunksRef.current, { type: mimeType });
             const localBlobUrl = URL.createObjectURL(blob);
-            audioStream.getTracks().forEach(tr => tr.stop());
-            videoStream.getTracks().forEach(tr => tr.stop());
-            const currentVidStream = hiddenVideoRef.current?.srcObject as MediaStream;
-            currentVidStream?.getTracks().forEach(tr => tr.stop());
-            if (drawFrameRef.current) cancelAnimationFrame(drawFrameRef.current);
+            cleanupRecordingStreams();
 
             const tempId = Date.now();
             setUploadingMsgId(tempId);
@@ -768,27 +814,28 @@ export default function ChatPage() {
           mediaRecorderRef.current = recorder;
           startTimeRef.current = Date.now();
           requestRef.current = requestAnimationFrame(animateTimer);
-        }, 100);
+        });
       }
     } catch (e) {
+      cleanupRecordingStreams();
       alert('Необходим доступ к микрофону и/или камере');
       setRecordingType(null);
+      recordingTypeRef.current = null;
     }
   };
 
   const stopRecording = (cancel: boolean = false) => {
     if (requestRef.current) cancelAnimationFrame(requestRef.current);
+    recordingTypeRef.current = null;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       if (cancel) {
         mediaRecorderRef.current.onstop = () => {
-          mediaRecorderRef.current?.stream.getTracks().forEach(tr => tr.stop());
-          const currentVidStream = hiddenVideoRef.current?.srcObject as MediaStream;
-          currentVidStream?.getTracks().forEach(tr => tr.stop());
+          cleanupRecordingStreams();
         };
       }
       mediaRecorderRef.current.stop();
-    } else if (cancel && mediaRecorderRef.current?.stream) {
-      mediaRecorderRef.current.stream.getTracks().forEach(tr => tr.stop());
+    } else if (cancel) {
+      cleanupRecordingStreams();
     }
     setRecordingType(null);
   };
@@ -797,13 +844,13 @@ export default function ChatPage() {
     if (e) e.stopPropagation();
     const newMode = cameraModeRef.current === 'user' ? 'environment' : 'user';
     try {
-      const currentVidStream = hiddenVideoRef.current?.srcObject as MediaStream;
-      if (currentVidStream) {
-        currentVidStream.getVideoTracks().forEach(tr => tr.stop());
-      }
+      const currentVidStream = hiddenVideoRef.current?.srcObject as MediaStream | null;
+      currentVidStream?.getVideoTracks().forEach(tr => tr.stop());
       let newStream: MediaStream;
       try {
-        newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: newMode } } });
+        newStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: newMode }, width: { ideal: 480 }, height: { ideal: 480 } }
+        });
       } catch {
         newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: newMode } });
       }
@@ -818,7 +865,11 @@ export default function ChatPage() {
 
   const handleRecordTouchStart = (e: React.TouchEvent | React.MouseEvent) => {
     e.preventDefault();
-    holdTimerRef.current = setTimeout(() => { startRecording(recordMode, cameraModeRef.current); holdTimerRef.current = null; }, 300);
+    holdTimerRef.current = setTimeout(() => {
+      if (window.navigator?.vibrate) window.navigator.vibrate(15);
+      startRecording(recordMode, cameraModeRef.current);
+      holdTimerRef.current = null;
+    }, 220);
   };
 
   const handleRecordTouchEnd = (e: React.TouchEvent | React.MouseEvent) => {
@@ -827,7 +878,7 @@ export default function ChatPage() {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
       setIsAnimatingIcon(true);
-      setTimeout(() => { setRecordMode(p => p === 'voice' ? 'video' : 'voice'); setIsAnimatingIcon(false); }, 150);
+      setTimeout(() => { setRecordMode(p => p === 'voice' ? 'video' : 'voice'); setIsAnimatingIcon(false); }, 140);
     }
   };
 
@@ -1387,18 +1438,42 @@ export default function ChatPage() {
   const safePinIdx = pinnedMessages.length > 0 ? Math.min(activePinnedIndex, pinnedMessages.length - 1) : 0;
   const currentPinnedMsg = pinnedMessages[safePinIdx] || pinnedMessages[0];
 
+  const recProgress = Math.min(1, recordingMs / MAX_VIDEO_NOTE_MS);
+  const recRingCirc = 2 * Math.PI * 116;
+
   return (
     <div
       className={`flex flex-col h-[100dvh] transition-colors duration-300 relative font-sans overflow-hidden selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20 animate-in slide-in-from-right-8 fade-in duration-300 ease-out ${!wallpaper ? 'bg-[#f5f5f7] dark:bg-[#161618]' : ''}`}
       style={wallpaper ? { background: wallpaper.startsWith('#') ? wallpaper : `url(${wallpaper}) center/cover fixed` } : {}}
       onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setIsProfileMenuOpen(false); setShowFileQuickBtn(false); }}
     >
-      {/* ЗАПИСЬ ВИДЕОКРУЖОЧКА */}
+      {/* ЗАПИСЬ ВИДЕОКРУЖОЧКА С ЖИВЫМ КОЛЬЦОМ */}
       {recordingType === 'video' && (
-        <div className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[240px] h-[240px] rounded-full overflow-hidden border-[3px] border-[#1d1d1f] dark:border-[#f5f5f7] shadow-2xl z-[100] animate-in zoom-in duration-200 bg-black">
-          <video ref={hiddenVideoRef} playsInline muted autoPlay className="hidden" />
-          <canvas ref={canvasRef} width={240} height={240} className="w-full h-full object-cover rounded-full" />
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 w-3 h-3 bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-full animate-pulse shadow-sm" />
+        <div className="fixed inset-0 z-[100] bg-black/25 backdrop-blur-xs flex items-center justify-center pointer-events-none animate-in fade-in duration-150">
+          <div className="relative w-[248px] h-[248px] rounded-full flex items-center justify-center animate-in zoom-in-95 duration-200">
+            <div className="w-[236px] h-[236px] rounded-full overflow-hidden shadow-2xl bg-black relative">
+              <video ref={hiddenVideoRef} playsInline muted autoPlay className="hidden" />
+              <canvas ref={canvasRef} width={240} height={240} className="w-full h-full object-cover rounded-full" />
+              <div className="absolute top-3.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md flex items-center gap-1.5">
+                <span className="w-2 h-2 bg-white rounded-full animate-pulse" />
+                <span className="font-mono text-white text-[11px] font-semibold tabular-nums">{formatMsTime(recordingMs)}</span>
+              </div>
+            </div>
+            <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 248 248">
+              <circle cx="124" cy="124" r="116" fill="none" stroke="white" strokeWidth="3.5" className="opacity-25" />
+              <circle
+                cx="124"
+                cy="124"
+                r="116"
+                fill="none"
+                stroke="white"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeDasharray={recRingCirc}
+                strokeDashoffset={recRingCirc * (1 - recProgress)}
+              />
+            </svg>
+          </div>
         </div>
       )}
 
@@ -1461,7 +1536,7 @@ export default function ChatPage() {
 
               const isVoiceLoading = voiceUrl === 'loading';
               const isVideoNoteLoading = videoNoteUrl === 'loading';
-              const isOnlyVideoNote = videoNoteUrl && !hasText && !hasMedia && !voiceUrl && !fileData;
+              const isOnlyVideoNote = Boolean(videoNoteUrl && !hasText && !hasMedia && !voiceUrl && !fileData);
 
               const dateObj = new Date(msg.createdAt);
               const currentDateStr = isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'long' });
@@ -1566,72 +1641,31 @@ export default function ChatPage() {
                         </a>
                       )}
 
-                      {(videoNoteUrl || isVideoNoteLoading) && (() => {
-                        const isUploadingThis = Boolean(msg.isUploadingMedia) || isVideoNoteLoading;
-                        const isExpanded = expandedVideoMsgId === msg.id;
-                        const prog = uploadProgressMap[msg.id] || 15;
-                        const circ = 150.8;
-                        const offset = circ - (circ * Math.min(100, Math.max(8, prog))) / 100;
-
-                        return (
-                          <div className={`${isOnlyVideoNote ? '' : 'p-1.5'} flex justify-center`}>
-                            <div
-                              className={`relative inline-block transition-all duration-300 ease-out cursor-pointer ${
-                                isExpanded
-                                  ? 'w-[min(325px,84vw)] h-[min(325px,84vw)] z-50'
-                                  : 'w-[225px] h-[225px] z-10'
-                              }`}
-                              onClick={(e) => { e.stopPropagation(); setExpandedVideoMsgId(isExpanded ? null : msg.id); }}
-                            >
-                              <div className={`w-full h-full rounded-full overflow-hidden bg-black relative ${isExpanded ? 'shadow-2xl' : 'shadow-sm'}`}>
-                                {videoNoteUrl && videoNoteUrl !== 'loading' && (
-                                  <video src={videoNoteUrl} autoPlay loop muted playsInline className="w-full h-full rounded-full object-cover" />
-                                )}
-
-                                {isUploadingThis && (
-                                  <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                                    <button
-                                      onClick={(e) => { e.stopPropagation(); cancelMediaUpload(msg.id); }}
-                                      className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center text-white relative active:scale-90 transition-transform"
-                                    >
-                                      <svg className="absolute inset-0 w-14 h-14 -rotate-90 pointer-events-none" viewBox="0 0 56 56">
-                                        <circle cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5" className="opacity-20" />
-                                        <circle
-                                          cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5"
-                                          strokeLinecap="round"
-                                          strokeDasharray={circ}
-                                          strokeDashoffset={offset}
-                                          className="transition-all duration-200"
-                                        />
-                                      </svg>
-                                      <X size={22} strokeWidth={2.5} className="relative z-10" />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="absolute bottom-1 left-1 z-20 bg-black/55 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md pointer-events-none shadow-sm">
-                                <span>{formatSecTimer(fixedDuration)}</span>
-                                <span className="text-[14px] leading-none">•</span>
-                              </div>
-
-                              <div className="absolute bottom-1 right-1 z-20 bg-black/55 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md pointer-events-none shadow-sm">
-                                <span>{timeStr}</span>
-                                {isMe && !isChannel && (
-                                  (isUploadingThis || msg.isSending)
-                                    ? <Clock size={11} strokeWidth={2.5} className="ml-0.5" />
-                                    : <div className="flex -space-x-1 ml-0.5"><Check size={10} strokeWidth={3} />{isMsgRead(msg, isSavedChat) ? <Check size={10} strokeWidth={3} /> : null}</div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
+                      {(videoNoteUrl || isVideoNoteLoading) && (
+                        <VideoNotePlayer
+                          msgId={msg.id}
+                          url={videoNoteUrl || 'loading'}
+                          isMe={isMe}
+                          isChannel={isChannel}
+                          isOnlyVideoNote={isOnlyVideoNote}
+                          timeStr={timeStr}
+                          readStatus={isMsgRead(msg, isSavedChat)}
+                          isSaved={isSavedChat}
+                          fixedDuration={fixedDuration}
+                          isSending={msg.isSending}
+                          isUploading={Boolean(msg.isUploadingMedia) || isVideoNoteLoading}
+                          uploadProgress={uploadProgressMap[msg.id] || 15}
+                          isExpanded={expandedVideoMsgId === msg.id}
+                          onToggleExpand={(exp) => setExpandedVideoMsgId(exp ? msg.id : null)}
+                          onCancel={() => cancelMediaUpload(msg.id)}
+                        />
+                      )}
 
                       {(voiceUrl || isVoiceLoading) && (
                         <div className={`${hasText ? 'pb-1' : ''}`}>
                           <VoicePlayer
-                            url={voiceUrl}
+                            msgId={msg.id}
+                            url={voiceUrl || 'loading'}
                             isMe={isMe && !isChannel}
                             timeStr={timeStr}
                             readStatus={isMsgRead(msg, isSavedChat)}
@@ -1819,7 +1853,7 @@ export default function ChatPage() {
                     <div className="flex flex-col items-center flex-1">
                       <div className="flex items-center gap-2">
                         <div className="w-2.5 h-2.5 bg-[#1d1d1f] dark:bg-[#f5f5f7] rounded-full animate-pulse" />
-                        <span className="font-mono text-[#1d1d1f] dark:text-[#f5f5f7] text-[15px] font-semibold tracking-wide">{formatMsTime(recordingMs)}</span>
+                        <span className="font-mono text-[#1d1d1f] dark:text-[#f5f5f7] text-[15px] font-semibold tracking-wide tabular-nums">{formatMsTime(recordingMs)}</span>
                       </div>
                     </div>
                     <button type="button" onClick={() => stopRecording(false)} className="w-[38px] h-[38px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] flex items-center justify-center active:scale-95 transition-transform"><ArrowUp size={20} strokeWidth={2.5} /></button>
