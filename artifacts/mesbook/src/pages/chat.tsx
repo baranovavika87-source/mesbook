@@ -32,6 +32,7 @@ import { PinnedBar } from '../components/chat/PinnedBar';
 import { ChatModals } from '../components/chat/ChatModals';
 import { ChatProfileModal } from '../components/chat/ChatProfileModal';
 import { ChatCommentsModal } from '../components/chat/ChatCommentsModal';
+import { EdgeSwipeBack } from '../components/chat/EdgeSwipeBack';
 
 let socket: any = null;
 const MAX_VIDEO_NOTE_MS = 60000;
@@ -521,7 +522,7 @@ export default function ChatPage() {
 
   const handleMsgSwipeStart = useCallback((e: React.TouchEvent, msg: any) => {
     if (e.touches.length !== 1) return;
-    if (e.touches[0].clientX < 28) return;
+    if (e.touches[0].clientX <= 34) return;
     swipeTouchRef.current = { id: msg.id, x: e.touches[0].clientX, y: e.touches[0].clientY, item: msg, locked: null, vibrated: false };
   }, []);
 
@@ -1490,416 +1491,432 @@ export default function ChatPage() {
   const recProgress = Math.min(1, recordingMs / MAX_VIDEO_NOTE_MS);
   const recRingCirc = 2 * Math.PI * 116;
 
+  const isEdgeSwipeDisabled = Boolean(
+    showProfile ||
+    activeThread ||
+    lightboxData ||
+    contextMenu ||
+    forwardingMsg ||
+    selectedFiles.length > 0 ||
+    isDeleteModalOpen ||
+    isDateModalOpen ||
+    isWallpaperModalOpen ||
+    recordingType ||
+    isChatSearchOpen
+  );
+
   return (
-    <div
-      className={`flex flex-col h-[100dvh] transition-colors duration-300 relative font-sans overflow-hidden selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20 animate-in slide-in-from-right-8 fade-in duration-200 ease-out ${!wallpaper ? 'bg-[#f5f5f7] dark:bg-[#161618]' : ''}`}
-      style={wallpaper ? { background: wallpaper.startsWith('#') ? wallpaper : `url(${wallpaper}) center/cover fixed` } : {}}
-      onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setIsProfileMenuOpen(false); setShowFileQuickBtn(false); }}
-    >
-      {/* ЗАПИСЬ ВИДЕОКРУЖОЧКА С ЖИВЫМ КОЛЬЦОМ */}
-      {recordingType === 'video' && (
-        <div className="fixed inset-0 z-[100] bg-black/30 backdrop-blur-xs flex items-center justify-center pointer-events-none animate-meso-blur">
-          <div className="relative w-[248px] h-[248px] rounded-full flex items-center justify-center animate-meso-spring">
-            <div className="w-[236px] h-[236px] rounded-full overflow-hidden shadow-2xl bg-black relative">
-              <video ref={hiddenVideoRef} playsInline muted autoPlay className="hidden" />
-              <canvas ref={canvasRef} width={240} height={240} className="w-full h-full object-cover rounded-full" />
-              <div className="absolute top-3.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/55 flex items-center gap-1.5">
-                <span className="w-2 h-2 bg-white rounded-full animate-pulse" />
-                <span className="font-mono text-white text-[11px] font-semibold tabular-nums">{formatMsTime(recordingMs)}</span>
-              </div>
-            </div>
-            <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 248 248">
-              <circle cx="124" cy="124" r="116" fill="none" stroke="white" strokeWidth="3.5" className="opacity-25" />
-              <circle
-                cx="124"
-                cy="124"
-                r="116"
-                fill="none"
-                stroke="white"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeDasharray={recRingCirc}
-                strokeDashoffset={recRingCirc * (1 - recProgress)}
-              />
-            </svg>
-          </div>
-        </div>
-      )}
-
-      {/* ШАПКА ЧАТА */}
-      <ChatHeader
-        t={t}
-        messages={messages}
-        isChatSearchOpen={isChatSearchOpen}
-        setIsChatSearchOpen={setIsChatSearchOpen}
-        chatSearchQuery={chatSearchQuery}
-        setChatSearchQuery={setChatSearchQuery}
-        chatSearchIdx={chatSearchIdx}
-        setChatSearchIdx={setChatSearchIdx}
-        searchMatches={searchMatches}
-        jumpToSearchMatch={jumpToSearchMatch}
-        handleScrollToMsg={handleScrollToMsg}
-        isSavedChat={isSavedChat}
-        isGroupOrChannel={isGroupOrChannel}
-        isOnline={isOnline}
-        isMuted={isMuted}
-        chatInfo={chatInfo}
-        displayName={displayName}
-        subtitleText={subtitleText}
-        subtitleColor={subtitleColor}
-        setShowProfile={setShowProfile}
-        isChatMenuOpen={isChatMenuOpen}
-        setIsChatMenuOpen={setIsChatMenuOpen}
-        setIsDateModalOpen={setIsDateModalOpen}
-        setIsWallpaperModalOpen={setIsWallpaperModalOpen}
-        setIsDeleteModalOpen={setIsDeleteModalOpen}
-      />
-
-      {/* ЗАКРЕПЛЁННЫЕ СООБЩЕНИЯ */}
-      <PinnedBar
-        t={t}
-        pinnedMessages={pinnedMessages}
-        currentPinnedMsg={currentPinnedMsg}
-        safePinIdx={safePinIdx}
-        isAdmin={isAdmin}
-        isGroupOrChannel={isGroupOrChannel}
-        handleScrollToMsg={handleScrollToMsg}
-        setActivePinnedIndex={setActivePinnedIndex}
-        getPinnedPreviewText={getPinnedPreviewText}
-        togglePin={togglePin}
-      />
-
-      {/* ОСНОВНАЯ ЛЕНТА СООБЩЕНИЙ (60FPS MEMOIZED) */}
-      <main
-        ref={scrollRef}
-        onScroll={handleMessagesScroll}
-        className="meso-scroll flex-1 overflow-y-auto px-3.5 pt-2 pb-4 relative"
-        onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setShowFileQuickBtn(false); }}
+    <EdgeSwipeBack disabled={isEdgeSwipeDisabled} onBack={() => setLocation('/')}>
+      <div
+        className={`flex flex-col h-[100dvh] transition-colors duration-300 relative font-sans overflow-hidden selection:bg-[#1d1d1f]/20 dark:selection:bg-[#f5f5f7]/20 animate-in slide-in-from-right-8 fade-in duration-200 ease-out ${!wallpaper ? 'bg-[#f5f5f7] dark:bg-[#161618]' : ''}`}
+        style={wallpaper ? { background: wallpaper.startsWith('#') ? wallpaper : `url(${wallpaper}) center/cover fixed` } : {}}
+        onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setIsProfileMenuOpen(false); setShowFileQuickBtn(false); }}
       >
-        <div className="flex flex-col w-full max-w-full">
-          {(() => {
-            let lastDateStr = '';
-            return messages.map((msg: any) => {
-              const dateObj = new Date(msg.createdAt);
-              const currentDateStr = isNaN(dateObj.getTime())
-                ? ''
-                : dateObj.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'long' });
-              const showDate = currentDateStr !== '' && currentDateStr !== lastDateStr;
-              if (showDate) lastDateStr = currentDateStr;
-
-              const isSwiping = swipeState.id === msg.id;
-              const isContextSelected = Boolean(contextMenu && contextMenu.type === 'message' && contextMenu.id === msg.id);
-
-              return (
-                <MessageBubble
-                  key={msg.id}
-                  msg={msg}
-                  showDate={showDate}
-                  dateStr={currentDateStr}
-                  currentUserId={currentUserId}
-                  displayName={displayName}
-                  isChannel={isChannel}
-                  isGroup={isGroup}
-                  isSavedChat={isSavedChat}
-                  textSize={textSize}
-                  lang={lang}
-                  t={t}
-                  isHighlighted={highlightedMsgId === msg.id}
-                  isContextSelected={isContextSelected}
-                  swipeOffset={isSwiping ? swipeState.offset : 0}
-                  isSwiping={isSwiping}
-                  isExpandedVideo={expandedVideoMsgId === msg.id}
-                  uploadProgress={uploadProgressMap[msg.id] || 15}
-                  onToggleExpandVideo={handleToggleExpandVideo}
-                  onCancelUpload={cancelMediaUpload}
-                  onOpenMenu={handleOpenMenuForMsg}
-                  onSwipeStart={handleMsgSwipeStart}
-                  onSwipeMove={handleMsgSwipeMove}
-                  onSwipeEnd={handleMsgSwipeEnd}
-                  onQuoteClick={handleQuoteClick}
-                  onOpenLightbox={openLightbox}
-                  onTouchStartPhoto={handleTouchStartPhotoMsg}
-                  onClearPhotoTimer={clearPhotoTimer}
-                  onToggleReaction={toggleReaction}
-                  getReactionUsers={getReactionUsers}
-                  onOpenThread={handleOpenThread}
-                />
-              );
-            });
-          })()}
-        </div>
-      </main>
-
-      {/* КНОПКА ПРОКРУТКИ В КОНЕЦ ПЕРЕПИСКИ */}
-      {!activeThread && showScrollToBottom && (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); scrollToBottomSmooth(); }}
-          className="fixed right-4 bottom-[92px] z-30 w-[44px] h-[44px] rounded-full bg-white/90 dark:bg-[#222224]/90 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-[0_6px_22px_rgba(0,0,0,0.14)] dark:shadow-[0_6px_22px_rgba(0,0,0,0.45)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform animate-meso-spring"
-          aria-label="В конец переписки"
-        >
-          <ChevronDown size={22} strokeWidth={2.3} />
-        </button>
-      )}
-
-      {/* ПЛАВАЮЩАЯ СТЕКЛЯННАЯ ПАНЕЛЬ ОТПРАВКИ */}
-      {!activeThread && (
-        <div className="px-3 pt-1 pb-5 relative z-20 flex flex-col">
-          {isBlocked ? (
-            <div className="rounded-full bg-white/90 dark:bg-[#222224]/90 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-lg">
-              <button onClick={toggleBlockUser} className="w-full py-3 bg-transparent text-[#ff3b30] font-semibold text-[15px] text-center active:opacity-75 transition-opacity">
-                {t.unblock}
-              </button>
-            </div>
-          ) : (
-            <>
-              {(replyingTo || editingMsg) && (
-                <div className="flex items-center justify-between mb-2 px-4 py-2.5 bg-white/92 dark:bg-[#222224]/92 backdrop-blur-xl rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] shadow-md animate-meso-menu">
-                  <div className="flex flex-col mr-4 min-w-0 pl-2.5 border-l-[3px] border-[#1d1d1f] dark:border-[#f5f5f7]">
-                    <span className="text-[12px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] truncate">
-                      {editingMsg ? t.editing : `${t.replyAction} ${getAuthorNameForReply(replyingTo)}`}
-                    </span>
-                    <span className="text-[13px] text-[#86868b] dark:text-[#98989d] truncate">
-                      {editingMsg ? (parseContent(editingMsg.content).text || t.photo) : (parseContent(replyingTo.content).text || t.photo)}
-                    </span>
-                  </div>
-                  <button type="button" onClick={() => { setReplyingTo(null); setEditingMsg(null); setContent(''); }} className="p-1.5 flex-shrink-0 text-[#86868b] active:scale-90 transition-transform"><X size={16} /></button>
+        {/* ЗАПИСЬ ВИДЕОКРУЖОЧКА С ЖИВЫМ КОЛЬЦОМ */}
+        {recordingType === 'video' && (
+          <div className="fixed inset-0 z-[100] bg-black/30 backdrop-blur-xs flex items-center justify-center pointer-events-none animate-meso-blur">
+            <div className="relative w-[248px] h-[248px] rounded-full flex items-center justify-center animate-meso-spring">
+              <div className="w-[236px] h-[236px] rounded-full overflow-hidden shadow-2xl bg-black relative">
+                <video ref={hiddenVideoRef} playsInline muted autoPlay className="hidden" />
+                <canvas ref={canvasRef} width={240} height={240} className="w-full h-full object-cover rounded-full" />
+                <div className="absolute top-3.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/55 flex items-center gap-1.5">
+                  <span className="w-2 h-2 bg-white rounded-full animate-pulse" />
+                  <span className="font-mono text-white text-[11px] font-semibold tabular-nums">{formatMsTime(recordingMs)}</span>
                 </div>
-              )}
+              </div>
+              <svg className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none" viewBox="0 0 248 248">
+                <circle cx="124" cy="124" r="116" fill="none" stroke="white" strokeWidth="3.5" className="opacity-25" />
+                <circle
+                  cx="124"
+                  cy="124"
+                  r="116"
+                  fill="none"
+                  stroke="white"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  strokeDasharray={recRingCirc}
+                  strokeDashoffset={recRingCirc * (1 - recProgress)}
+                />
+              </svg>
+            </div>
+          </div>
+        )}
 
-              {(!isGroupOrChannel || isMember) && !(isChannel && !isAdmin) ? (
-                recordingType ? (
-                  <div className="px-2.5 py-1.5 rounded-full bg-white/92 dark:bg-[#222224]/92 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_6px_24px_rgba(0,0,0,0.1)] dark:shadow-[0_6px_24px_rgba(0,0,0,0.4)] flex items-center justify-between animate-meso-menu">
-                    <div className="flex items-center gap-1">
-                      <button type="button" onClick={() => stopRecording(true)} className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[#ff3b30] active:scale-90 transition-transform"><Trash2 size={21} /></button>
-                      {recordingType === 'video' && (
-                        <button type="button" onClick={toggleCamera} className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform"><RefreshCw size={19} /></button>
-                      )}
+        {/* ШАПКА ЧАТА */}
+        <ChatHeader
+          t={t}
+          messages={messages}
+          isChatSearchOpen={isChatSearchOpen}
+          setIsChatSearchOpen={setIsChatSearchOpen}
+          chatSearchQuery={chatSearchQuery}
+          setChatSearchQuery={setChatSearchQuery}
+          chatSearchIdx={chatSearchIdx}
+          setChatSearchIdx={setChatSearchIdx}
+          searchMatches={searchMatches}
+          jumpToSearchMatch={jumpToSearchMatch}
+          handleScrollToMsg={handleScrollToMsg}
+          isSavedChat={isSavedChat}
+          isGroupOrChannel={isGroupOrChannel}
+          isOnline={isOnline}
+          isMuted={isMuted}
+          chatInfo={chatInfo}
+          displayName={displayName}
+          subtitleText={subtitleText}
+          subtitleColor={subtitleColor}
+          setShowProfile={setShowProfile}
+          isChatMenuOpen={isChatMenuOpen}
+          setIsChatMenuOpen={setIsChatMenuOpen}
+          setIsDateModalOpen={setIsDateModalOpen}
+          setIsWallpaperModalOpen={setIsWallpaperModalOpen}
+          setIsDeleteModalOpen={setIsDeleteModalOpen}
+        />
+
+        {/* ЗАКРЕПЛЁННЫЕ СООБЩЕНИЯ */}
+        <PinnedBar
+          t={t}
+          pinnedMessages={pinnedMessages}
+          currentPinnedMsg={currentPinnedMsg}
+          safePinIdx={safePinIdx}
+          isAdmin={isAdmin}
+          isGroupOrChannel={isGroupOrChannel}
+          handleScrollToMsg={handleScrollToMsg}
+          setActivePinnedIndex={setActivePinnedIndex}
+          getPinnedPreviewText={getPinnedPreviewText}
+          togglePin={togglePin}
+        />
+
+        {/* ОСНОВНАЯ ЛЕНТА СООБЩЕНИЙ (60FPS MEMOIZED) */}
+        <main
+          ref={scrollRef}
+          onScroll={handleMessagesScroll}
+          className="meso-scroll flex-1 overflow-y-auto px-3.5 pt-2 pb-4 relative"
+          onClick={() => { setContextMenu(null); setIsChatMenuOpen(false); setShowFileQuickBtn(false); }}
+        >
+          <div className="flex flex-col w-full max-w-full">
+            {(() => {
+              let lastDateStr = '';
+              return messages.map((msg: any) => {
+                const dateObj = new Date(msg.createdAt);
+                const currentDateStr = isNaN(dateObj.getTime())
+                  ? ''
+                  : dateObj.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'long' });
+                const showDate = currentDateStr !== '' && currentDateStr !== lastDateStr;
+                if (showDate) lastDateStr = currentDateStr;
+
+                const isSwiping = swipeState.id === msg.id;
+                const isContextSelected = Boolean(contextMenu && contextMenu.type === 'message' && contextMenu.id === msg.id);
+
+                return (
+                  <MessageBubble
+                    key={msg.id}
+                    msg={msg}
+                    showDate={showDate}
+                    dateStr={currentDateStr}
+                    currentUserId={currentUserId}
+                    displayName={displayName}
+                    isChannel={isChannel}
+                    isGroup={isGroup}
+                    isSavedChat={isSavedChat}
+                    textSize={textSize}
+                    lang={lang}
+                    t={t}
+                    isHighlighted={highlightedMsgId === msg.id}
+                    isContextSelected={isContextSelected}
+                    swipeOffset={isSwiping ? swipeState.offset : 0}
+                    isSwiping={isSwiping}
+                    isExpandedVideo={expandedVideoMsgId === msg.id}
+                    uploadProgress={uploadProgressMap[msg.id] || 15}
+                    onToggleExpandVideo={handleToggleExpandVideo}
+                    onCancelUpload={cancelMediaUpload}
+                    onOpenMenu={handleOpenMenuForMsg}
+                    onSwipeStart={handleMsgSwipeStart}
+                    onSwipeMove={handleMsgSwipeMove}
+                    onSwipeEnd={handleMsgSwipeEnd}
+                    onQuoteClick={handleQuoteClick}
+                    onOpenLightbox={openLightbox}
+                    onTouchStartPhoto={handleTouchStartPhotoMsg}
+                    onClearPhotoTimer={clearPhotoTimer}
+                    onToggleReaction={toggleReaction}
+                    getReactionUsers={getReactionUsers}
+                    onOpenThread={handleOpenThread}
+                  />
+                );
+              });
+            })()}
+          </div>
+        </main>
+
+        {/* КНОПКА ПРОКРУТКИ В КОНЕЦ ПЕРЕПИСКИ */}
+        {!activeThread && showScrollToBottom && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); scrollToBottomSmooth(); }}
+            className="fixed right-4 bottom-[92px] z-30 w-[44px] h-[44px] rounded-full bg-white/90 dark:bg-[#222224]/90 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.1] shadow-[0_6px_22px_rgba(0,0,0,0.14)] dark:shadow-[0_6px_22px_rgba(0,0,0,0.45)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform animate-meso-spring"
+            aria-label="В конец переписки"
+          >
+            <ChevronDown size={22} strokeWidth={2.3} />
+          </button>
+        )}
+
+        {/* ПЛАВАЮЩАЯ СТЕКЛЯННАЯ ПАНЕЛЬ ОТПРАВКИ */}
+        {!activeThread && (
+          <div className="px-3 pt-1 pb-5 relative z-20 flex flex-col">
+            {isBlocked ? (
+              <div className="rounded-full bg-white/90 dark:bg-[#222224]/90 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-lg">
+                <button onClick={toggleBlockUser} className="w-full py-3 bg-transparent text-[#ff3b30] font-semibold text-[15px] text-center active:opacity-75 transition-opacity">
+                  {t.unblock}
+                </button>
+              </div>
+            ) : (
+              <>
+                {(replyingTo || editingMsg) && (
+                  <div className="flex items-center justify-between mb-2 px-4 py-2.5 bg-white/92 dark:bg-[#222224]/92 backdrop-blur-xl rounded-[18px] border border-black/[0.06] dark:border-white/[0.08] shadow-md animate-meso-menu">
+                    <div className="flex flex-col mr-4 min-w-0 pl-2.5 border-l-[3px] border-[#1d1d1f] dark:border-[#f5f5f7]">
+                      <span className="text-[12px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] truncate">
+                        {editingMsg ? t.editing : `${t.replyAction} ${getAuthorNameForReply(replyingTo)}`}
+                      </span>
+                      <span className="text-[13px] text-[#86868b] dark:text-[#98989d] truncate">
+                        {editingMsg ? (parseContent(editingMsg.content).text || t.photo) : (parseContent(replyingTo.content).text || t.photo)}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 bg-[#ff3b30] rounded-full animate-pulse" />
-                      <span className="font-mono text-[#1d1d1f] dark:text-[#f5f5f7] text-[15px] font-semibold tracking-wide tabular-nums">{formatMsTime(recordingMs)}</span>
-                    </div>
-                    <div className="relative flex items-center justify-center">
-                      <span className="absolute inset-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] animate-meso-pulse-ring pointer-events-none" />
-                      <button type="button" onClick={() => stopRecording(false)} className="relative z-10 w-[38px] h-[38px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] flex items-center justify-center active:scale-90 transition-transform"><ArrowUp size={20} strokeWidth={2.5} /></button>
-                    </div>
+                    <button type="button" onClick={() => { setReplyingTo(null); setEditingMsg(null); setContent(''); }} className="p-1.5 flex-shrink-0 text-[#86868b] active:scale-90 transition-transform"><X size={16} /></button>
                   </div>
-                ) : (
-                  <form onSubmit={handleSend} className="flex items-center gap-2 relative">
-                    <input type="file" accept="image/*,video/*" multiple className="hidden" ref={fileInputRef} onChange={handleFileSelect} />
-                    <input type="file" accept="*/*" multiple className="hidden" ref={docInputRef} onChange={handleDocSelect} />
+                )}
 
-                    <div className="relative" onClick={e => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setShowFileQuickBtn(true);
-                          fileInputRef.current?.click();
-                        }}
-                        disabled={isUploading}
-                        className="w-[44px] h-[44px] shrink-0 rounded-full bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] disabled:opacity-50 active:scale-90 transition-transform"
-                      >
-                        {isUploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
-                      </button>
+                {(!isGroupOrChannel || isMember) && !(isChannel && !isAdmin) ? (
+                  recordingType ? (
+                    <div className="px-2.5 py-1.5 rounded-full bg-white/92 dark:bg-[#222224]/92 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_6px_24px_rgba(0,0,0,0.1)] dark:shadow-[0_6px_24px_rgba(0,0,0,0.4)] flex items-center justify-between animate-meso-menu">
+                      <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => stopRecording(true)} className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[#ff3b30] active:scale-90 transition-transform"><Trash2 size={21} /></button>
+                        {recordingType === 'video' && (
+                          <button type="button" onClick={toggleCamera} className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform"><RefreshCw size={19} /></button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 bg-[#ff3b30] rounded-full animate-pulse" />
+                        <span className="font-mono text-[#1d1d1f] dark:text-[#f5f5f7] text-[15px] font-semibold tracking-wide tabular-nums">{formatMsTime(recordingMs)}</span>
+                      </div>
+                      <div className="relative flex items-center justify-center">
+                        <span className="absolute inset-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] animate-meso-pulse-ring pointer-events-none" />
+                        <button type="button" onClick={() => stopRecording(false)} className="relative z-10 w-[38px] h-[38px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] flex items-center justify-center active:scale-90 transition-transform"><ArrowUp size={20} strokeWidth={2.5} /></button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSend} className="flex items-center gap-2 relative">
+                      <input type="file" accept="image/*,video/*" multiple className="hidden" ref={fileInputRef} onChange={handleFileSelect} />
+                      <input type="file" accept="*/*" multiple className="hidden" ref={docInputRef} onChange={handleDocSelect} />
 
-                      {showFileQuickBtn && (
+                      <div className="relative" onClick={e => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setShowFileQuickBtn(false);
-                            docInputRef.current?.click();
+                            setShowFileQuickBtn(true);
+                            fileInputRef.current?.click();
                           }}
-                          className="absolute bottom-14 left-0 px-3.5 py-2 bg-white/95 dark:bg-[#222224]/95 backdrop-blur-xl rounded-full shadow-xl border border-black/10 dark:border-white/10 text-[13px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] flex items-center gap-2 whitespace-nowrap z-30 animate-meso-menu"
+                          disabled={isUploading}
+                          className="w-[44px] h-[44px] shrink-0 rounded-full bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] disabled:opacity-50 active:scale-90 transition-transform"
                         >
-                          <FileIcon size={15} /> {t.file}
+                          {isUploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
                         </button>
+
+                        {showFileQuickBtn && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowFileQuickBtn(false);
+                              docInputRef.current?.click();
+                            }}
+                            className="absolute bottom-14 left-0 px-3.5 py-2 bg-white/95 dark:bg-[#222224]/95 backdrop-blur-xl rounded-full shadow-xl border border-black/10 dark:border-white/10 text-[13px] font-semibold text-[#1d1d1f] dark:text-[#f5f5f7] flex items-center gap-2 whitespace-nowrap z-30 animate-meso-menu"
+                          >
+                            <FileIcon size={15} /> {t.file}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex-1 flex items-center bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] rounded-full px-4 py-1.5 min-h-[44px]">
+                        <input
+                          ref={inputRef}
+                          className="flex-1 bg-transparent outline-none text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] text-[15px]"
+                          value={content}
+                          onChange={(e) => {
+                            setContent(e.target.value);
+                            if (Date.now() - lastTypingTime.current > 2000) {
+                              lastTypingTime.current = Date.now();
+                              socket?.emit('typing', { chatId, name: currentUser?.displayName });
+                            }
+                          }}
+                          placeholder={t.messagePlaceholder}
+                        />
+                      </div>
+
+                      {!content.trim() ? (
+                        <button
+                          type="button"
+                          onMouseDown={handleRecordTouchStart} onMouseUp={handleRecordTouchEnd}
+                          onTouchStart={handleRecordTouchStart} onTouchEnd={handleRecordTouchEnd} onMouseLeave={handleRecordTouchEnd}
+                          className="w-[44px] h-[44px] shrink-0 rounded-full bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform cursor-pointer select-none relative"
+                          style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
+                        >
+                          <div className={`transition-transform duration-150 absolute inset-0 flex items-center justify-center ${isAnimatingIcon ? 'scale-0' : 'scale-100'}`}>
+                            {recordMode === 'voice' ? <Mic size={21} strokeWidth={1.8} /> : <Camera size={21} strokeWidth={1.8} />}
+                          </div>
+                        </button>
+                      ) : (
+                        <button type="submit" disabled={isUploading} className="w-[44px] h-[44px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] shadow-lg flex items-center justify-center disabled:opacity-50 transition-transform active:scale-90 animate-meso-spring"><ArrowUp size={20} strokeWidth={2.5} /></button>
                       )}
-                    </div>
+                    </form>
+                  )
+                ) : isLoadingRole ? (
+                  <div className="flex items-center gap-2 opacity-50"><div className="w-[44px] h-[44px] rounded-full bg-black/5 dark:bg-white/5 animate-pulse"></div><div className="flex-1 h-[44px] rounded-full bg-black/5 dark:bg-white/5 animate-pulse"></div><div className="w-[44px] h-[44px] rounded-full bg-black/5 dark:bg-white/5 animate-pulse"></div></div>
+                ) : !isMember ? (
+                  <button onClick={joinChat} className="w-full py-3 bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] font-semibold rounded-full shadow-lg text-[15px] active:scale-95 transition-transform">{isChannel ? t.subscribe : t.joinGroup}</button>
+                ) : (
+                  <button onClick={toggleMuteChat} className="w-full py-3 rounded-full bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-md text-[#86868b] text-[15px] font-medium active:scale-95 transition-transform">{isMuted ? t.unmute : t.mute}</button>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
-                    <div className="flex-1 flex items-center bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] rounded-full px-4 py-1.5 min-h-[44px]">
-                      <input
-                        ref={inputRef}
-                        className="flex-1 bg-transparent outline-none text-[#1d1d1f] dark:text-[#f5f5f7] placeholder-[#86868b] text-[15px]"
-                        value={content}
-                        onChange={(e) => {
-                          setContent(e.target.value);
-                          if (Date.now() - lastTypingTime.current > 2000) {
-                            lastTypingTime.current = Date.now();
-                            socket?.emit('typing', { chatId, name: currentUser?.displayName });
-                          }
-                        }}
-                        placeholder={t.messagePlaceholder}
-                      />
-                    </div>
+        {/* ПРОФИЛЬ ЧАТА / КАНАЛА */}
+        <ChatProfileModal
+          showProfile={showProfile}
+          setShowProfile={setShowProfile}
+          chatInfo={chatInfo}
+          t={t}
+          lang={lang}
+          currentUserId={currentUserId}
+          displayName={displayName}
+          subtitleText={subtitleText}
+          subtitleColor={subtitleColor}
+          isGroupOrChannel={isGroupOrChannel}
+          isChannel={isChannel}
+          isGroup={isGroup}
+          isAdmin={isAdmin}
+          isMuted={isMuted}
+          toggleMuteChat={toggleMuteChat}
+          isBlocked={isBlocked}
+          toggleBlockUser={toggleBlockUser}
+          isProfileMenuOpen={isProfileMenuOpen}
+          setIsProfileMenuOpen={setIsProfileMenuOpen}
+          isEditingChat={isEditingChat}
+          setIsEditingChat={setIsEditingChat}
+          isSavingChat={isSavingChat}
+          handleEditChatClick={handleEditChatClick}
+          handleSaveChatSettings={handleSaveChatSettings}
+          editChatName={editChatName}
+          setEditChatName={setEditChatName}
+          editChatDesc={editChatDesc}
+          setEditChatDesc={setEditChatDesc}
+          editChatAvatar={editChatAvatar}
+          editAvatarRef={editAvatarRef}
+          handleEditAvatarUpload={handleEditAvatarUpload}
+          openForwardModal={openForwardModal}
+          profileTab={profileTab}
+          setProfileTab={setProfileTab}
+          chatMembers={chatMembers}
+          toggleAdmin={toggleAdmin}
+          chatMedia={chatMedia}
+          openLightbox={openLightbox}
+          openAvatarLightbox={openAvatarLightbox}
+          chatFiles={chatFiles}
+          chatLinks={chatLinks}
+        />
 
-                    {!content.trim() ? (
-                      <button
-                        type="button"
-                        onMouseDown={handleRecordTouchStart} onMouseUp={handleRecordTouchEnd}
-                        onTouchStart={handleRecordTouchStart} onTouchEnd={handleRecordTouchEnd} onMouseLeave={handleRecordTouchEnd}
-                        className="w-[44px] h-[44px] shrink-0 rounded-full bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] flex items-center justify-center text-[#1d1d1f] dark:text-[#f5f5f7] active:scale-90 transition-transform cursor-pointer select-none relative"
-                        style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
-                      >
-                        <div className={`transition-transform duration-150 absolute inset-0 flex items-center justify-center ${isAnimatingIcon ? 'scale-0' : 'scale-100'}`}>
-                          {recordMode === 'voice' ? <Mic size={21} strokeWidth={1.8} /> : <Camera size={21} strokeWidth={1.8} />}
-                        </div>
-                      </button>
-                    ) : (
-                      <button type="submit" disabled={isUploading} className="w-[44px] h-[44px] shrink-0 rounded-full bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] shadow-lg flex items-center justify-center disabled:opacity-50 transition-transform active:scale-90 animate-meso-spring"><ArrowUp size={20} strokeWidth={2.5} /></button>
-                    )}
-                  </form>
-                )
-              ) : isLoadingRole ? (
-                <div className="flex items-center gap-2 opacity-50"><div className="w-[44px] h-[44px] rounded-full bg-black/5 dark:bg-white/5 animate-pulse"></div><div className="flex-1 h-[44px] rounded-full bg-black/5 dark:bg-white/5 animate-pulse"></div><div className="w-[44px] h-[44px] rounded-full bg-black/5 dark:bg-white/5 animate-pulse"></div></div>
-              ) : !isMember ? (
-                <button onClick={joinChat} className="w-full py-3 bg-[#1d1d1f] dark:bg-[#f5f5f7] text-[#f5f5f7] dark:text-[#1d1d1f] font-semibold rounded-full shadow-lg text-[15px] active:scale-95 transition-transform">{isChannel ? t.subscribe : t.joinGroup}</button>
-              ) : (
-                <button onClick={toggleMuteChat} className="w-full py-3 rounded-full bg-white/88 dark:bg-[#222224]/88 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-md text-[#86868b] text-[15px] font-medium active:scale-95 transition-transform">{isMuted ? t.unmute : t.mute}</button>
-              )}
-            </>
-          )}
-        </div>
-      )}
+        {/* МОДАЛКА КОММЕНТАРИЕВ КАНАЛА */}
+        <ChatCommentsModal
+          activeThread={activeThread}
+          setActiveThread={setActiveThread}
+          activeThreadContent={activeThreadContent}
+          displayName={displayName}
+          t={t}
+          commentsScrollRef={commentsScrollRef}
+          threadComments={threadComments}
+          setContextMenu={setContextMenu}
+          openGlobalMenu={openGlobalMenu}
+          handleTouchStartPhoto={handleTouchStartPhoto}
+          clearPhotoTimer={clearPhotoTimer}
+          openLightbox={openLightbox}
+          toggleReaction={toggleReaction}
+          commentReplyingTo={commentReplyingTo}
+          setCommentReplyingTo={setCommentReplyingTo}
+          handleSendComment={handleSendComment}
+          commentFileInputRef={commentFileInputRef}
+          handleCommentFileUpload={handleCommentFileUpload}
+          isCommentUploading={isCommentUploading}
+          commentContent={commentContent}
+          setCommentContent={setCommentContent}
+        />
 
-      {/* ПРОФИЛЬ ЧАТА / КАНАЛА */}
-      <ChatProfileModal
-        showProfile={showProfile}
-        setShowProfile={setShowProfile}
-        chatInfo={chatInfo}
-        t={t}
-        lang={lang}
-        currentUserId={currentUserId}
-        displayName={displayName}
-        subtitleText={subtitleText}
-        subtitleColor={subtitleColor}
-        isGroupOrChannel={isGroupOrChannel}
-        isChannel={isChannel}
-        isGroup={isGroup}
-        isAdmin={isAdmin}
-        isMuted={isMuted}
-        toggleMuteChat={toggleMuteChat}
-        isBlocked={isBlocked}
-        toggleBlockUser={toggleBlockUser}
-        isProfileMenuOpen={isProfileMenuOpen}
-        setIsProfileMenuOpen={setIsProfileMenuOpen}
-        isEditingChat={isEditingChat}
-        setIsEditingChat={setIsEditingChat}
-        isSavingChat={isSavingChat}
-        handleEditChatClick={handleEditChatClick}
-        handleSaveChatSettings={handleSaveChatSettings}
-        editChatName={editChatName}
-        setEditChatName={setEditChatName}
-        editChatDesc={editChatDesc}
-        setEditChatDesc={setEditChatDesc}
-        editChatAvatar={editChatAvatar}
-        editAvatarRef={editAvatarRef}
-        handleEditAvatarUpload={handleEditAvatarUpload}
-        openForwardModal={openForwardModal}
-        profileTab={profileTab}
-        setProfileTab={setProfileTab}
-        chatMembers={chatMembers}
-        toggleAdmin={toggleAdmin}
-        chatMedia={chatMedia}
-        openLightbox={openLightbox}
-        openAvatarLightbox={openAvatarLightbox}
-        chatFiles={chatFiles}
-        chatLinks={chatLinks}
-      />
-
-      {/* МОДАЛКА КОММЕНТАРИЕВ КАНАЛА */}
-      <ChatCommentsModal
-        activeThread={activeThread}
-        setActiveThread={setActiveThread}
-        activeThreadContent={activeThreadContent}
-        displayName={displayName}
-        t={t}
-        commentsScrollRef={commentsScrollRef}
-        threadComments={threadComments}
-        setContextMenu={setContextMenu}
-        openGlobalMenu={openGlobalMenu}
-        handleTouchStartPhoto={handleTouchStartPhoto}
-        clearPhotoTimer={clearPhotoTimer}
-        openLightbox={openLightbox}
-        toggleReaction={toggleReaction}
-        commentReplyingTo={commentReplyingTo}
-        setCommentReplyingTo={setCommentReplyingTo}
-        handleSendComment={handleSendComment}
-        commentFileInputRef={commentFileInputRef}
-        handleCommentFileUpload={handleCommentFileUpload}
-        isCommentUploading={isCommentUploading}
-        commentContent={commentContent}
-        setCommentContent={setCommentContent}
-      />
-
-      {/* ВСЕ МОДАЛКИ, ЛАЙТБОКС И КОНТЕКСТНОЕ МЕНЮ */}
-      <ChatModals
-        t={t}
-        currentUserId={currentUserId}
-        displayName={displayName}
-        isChannel={isChannel}
-        isAdmin={isAdmin}
-        isGroupOrChannel={isGroupOrChannel}
-        isSavedChat={isSavedChat}
-        messages={messages}
-        pinnedMessages={pinnedMessages}
-        handleScrollToMsg={handleScrollToMsg}
-        selectedFiles={selectedFiles}
-        setSelectedFiles={setSelectedFiles}
-        mediaPreviews={mediaPreviews}
-        setMediaPreviews={setMediaPreviews}
-        currentPreviewIndex={currentPreviewIndex}
-        setCurrentPreviewIndex={setCurrentPreviewIndex}
-        mediaCaption={mediaCaption}
-        setMediaCaption={setMediaCaption}
-        isUploadingMedia={isUploadingMedia}
-        docInputRef={docInputRef}
-        fileInputRef={fileInputRef}
-        swipeStartRef={swipeStartRef}
-        handlePreviewSwipe={handlePreviewSwipe}
-        removeSelectedFile={removeSelectedFile}
-        handleConfirmMediaUpload={handleConfirmMediaUpload}
-        isDeleteModalOpen={isDeleteModalOpen}
-        setIsDeleteModalOpen={setIsDeleteModalOpen}
-        deleteForBoth={deleteForBoth}
-        setDeleteForBoth={setDeleteForBoth}
-        confirmDeleteChatAction={confirmDeleteChatAction}
-        isDateModalOpen={isDateModalOpen}
-        setIsDateModalOpen={setIsDateModalOpen}
-        searchDateVal={searchDateVal}
-        setSearchDateVal={setSearchDateVal}
-        isWallpaperModalOpen={isWallpaperModalOpen}
-        setIsWallpaperModalOpen={setIsWallpaperModalOpen}
-        wallpaperInputRef={wallpaperInputRef}
-        handleCustomWallpaperFile={handleCustomWallpaperFile}
-        forwardingMsg={forwardingMsg}
-        setForwardingMsg={setForwardingMsg}
-        chatListForForward={chatListForForward}
-        handleForward={handleForward}
-        lightboxData={lightboxData}
-        setLightboxData={setLightboxData}
-        zoomScale={zoomScale}
-        setZoomScale={setZoomScale}
-        zoomPos={zoomPos}
-        setZoomPos={setZoomPos}
-        pinchStartDistRef={pinchStartDistRef}
-        panStartRef={panStartRef}
-        handleLightboxTouchStart={handleLightboxTouchStart}
-        handleLightboxTouchMove={handleLightboxTouchMove}
-        handleLightboxTouchEnd={handleLightboxTouchEnd}
-        downloadImage={downloadImage}
-        contextMenu={contextMenu}
-        setContextMenu={setContextMenu}
-        toggleReaction={toggleReaction}
-        setCommentReplyingTo={setCommentReplyingTo}
-        setReplyingTo={setReplyingTo}
-        togglePin={togglePin}
-        openForwardModal={openForwardModal}
-        startEditing={startEditing}
-        deleteMessage={deleteMessage}
-      />
-    </div>
+        {/* ВСЕ МОДАЛКИ, ЛАЙТБОКС И КОНТЕКСТНОЕ МЕНЮ */}
+        <ChatModals
+          t={t}
+          currentUserId={currentUserId}
+          displayName={displayName}
+          isChannel={isChannel}
+          isAdmin={isAdmin}
+          isGroupOrChannel={isGroupOrChannel}
+          isSavedChat={isSavedChat}
+          messages={messages}
+          pinnedMessages={pinnedMessages}
+          handleScrollToMsg={handleScrollToMsg}
+          selectedFiles={selectedFiles}
+          setSelectedFiles={setSelectedFiles}
+          mediaPreviews={mediaPreviews}
+          setMediaPreviews={setMediaPreviews}
+          currentPreviewIndex={currentPreviewIndex}
+          setCurrentPreviewIndex={setCurrentPreviewIndex}
+          mediaCaption={mediaCaption}
+          setMediaCaption={setMediaCaption}
+          isUploadingMedia={isUploadingMedia}
+          docInputRef={docInputRef}
+          fileInputRef={fileInputRef}
+          swipeStartRef={swipeStartRef}
+          handlePreviewSwipe={handlePreviewSwipe}
+          removeSelectedFile={removeSelectedFile}
+          handleConfirmMediaUpload={handleConfirmMediaUpload}
+          isDeleteModalOpen={isDeleteModalOpen}
+          setIsDeleteModalOpen={setIsDeleteModalOpen}
+          deleteForBoth={deleteForBoth}
+          setDeleteForBoth={setDeleteForBoth}
+          confirmDeleteChatAction={confirmDeleteChatAction}
+          isDateModalOpen={isDateModalOpen}
+          setIsDateModalOpen={setIsDateModalOpen}
+          searchDateVal={searchDateVal}
+          setSearchDateVal={setSearchDateVal}
+          isWallpaperModalOpen={isWallpaperModalOpen}
+          setIsWallpaperModalOpen={setIsWallpaperModalOpen}
+          wallpaperInputRef={wallpaperInputRef}
+          handleCustomWallpaperFile={handleCustomWallpaperFile}
+          forwardingMsg={forwardingMsg}
+          setForwardingMsg={setForwardingMsg}
+          chatListForForward={chatListForForward}
+          handleForward={handleForward}
+          lightboxData={lightboxData}
+          setLightboxData={setLightboxData}
+          zoomScale={zoomScale}
+          setZoomScale={setZoomScale}
+          zoomPos={zoomPos}
+          setZoomPos={setZoomPos}
+          pinchStartDistRef={pinchStartDistRef}
+          panStartRef={panStartRef}
+          handleLightboxTouchStart={handleLightboxTouchStart}
+          handleLightboxTouchMove={handleLightboxTouchMove}
+          handleLightboxTouchEnd={handleLightboxTouchEnd}
+          downloadImage={downloadImage}
+          contextMenu={contextMenu}
+          setContextMenu={setContextMenu}
+          toggleReaction={toggleReaction}
+          setCommentReplyingTo={setCommentReplyingTo}
+          setReplyingTo={setReplyingTo}
+          togglePin={togglePin}
+          openForwardModal={openForwardModal}
+          startEditing={startEditing}
+          deleteMessage={deleteMessage}
+        />
+      </div>
+    </EdgeSwipeBack>
   );
 }
