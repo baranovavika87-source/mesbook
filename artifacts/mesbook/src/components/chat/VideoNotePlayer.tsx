@@ -39,9 +39,11 @@ export const VideoNotePlayer = ({
   onCancel
 }: VideoNotePlayerProps) => {
   const playerId = `video-${msgId}`;
+  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const rafRef = useRef<number | null>(null);
 
+  const [isVisible, setIsVisible] = useState(true);
   const [progress, setProgress] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(fixedDuration || 0);
@@ -53,13 +55,36 @@ export const VideoNotePlayer = ({
   }, [fixedDuration]);
 
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries[0]?.isIntersecting ?? true;
+        setIsVisible(visible);
+        const vid = videoRef.current;
+        if (!vid) return;
+        if (!visible) {
+          vid.pause();
+          if (isExpanded) onToggleExpand(false);
+        } else if (!isExpanded) {
+          vid.muted = true;
+          vid.play().catch(() => {});
+        }
+      },
+      { rootMargin: '120px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isExpanded, onToggleExpand]);
+
+  useEffect(() => {
     const handleOtherPlay = (e: Event) => {
       const custom = e as CustomEvent<{ id: string }>;
       if (custom.detail?.id !== playerId && isExpanded) {
         if (videoRef.current) {
           videoRef.current.muted = true;
           videoRef.current.loop = true;
-          videoRef.current.play().catch(() => {});
+          if (isVisible) videoRef.current.play().catch(() => {});
         }
         setProgress(0);
         onToggleExpand(false);
@@ -67,7 +92,7 @@ export const VideoNotePlayer = ({
     };
     window.addEventListener('meso_media_play', handleOtherPlay);
     return () => window.removeEventListener('meso_media_play', handleOtherPlay);
-  }, [playerId, isExpanded, onToggleExpand]);
+  }, [playerId, isExpanded, isVisible, onToggleExpand]);
 
   useEffect(() => {
     if (!isExpanded) {
@@ -75,7 +100,8 @@ export const VideoNotePlayer = ({
       if (videoRef.current) {
         videoRef.current.muted = true;
         videoRef.current.loop = true;
-        videoRef.current.play().catch(() => {});
+        if (isVisible) videoRef.current.play().catch(() => {});
+        else videoRef.current.pause();
       }
       setProgress(0);
       setCurrentTime(0);
@@ -96,7 +122,7 @@ export const VideoNotePlayer = ({
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [isExpanded, duration, fixedDuration]);
+  }, [isExpanded, isVisible, duration, fixedDuration]);
 
   const handleToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -146,9 +172,9 @@ export const VideoNotePlayer = ({
   const displaySec = isExpanded ? currentTime : (duration || fixedDuration || 0);
 
   return (
-    <div className={`${isOnlyVideoNote ? '' : 'p-1.5'} flex justify-center`}>
+    <div ref={containerRef} className={`${isOnlyVideoNote ? '' : 'p-1.5'} flex justify-center`}>
       <div
-        className={`relative inline-block transition-all duration-300 ease-out cursor-pointer select-none ${
+        className={`relative inline-block transition-[width,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer select-none ${
           isExpanded
             ? 'w-[min(325px,84vw)] h-[min(325px,84vw)] z-50'
             : 'w-[225px] h-[225px] z-10'
@@ -176,11 +202,11 @@ export const VideoNotePlayer = ({
           )}
 
           {isUploading && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/25">
+            <div className="absolute inset-0 flex items-center justify-center bg-black/30">
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onCancel?.(); }}
-                className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center text-white relative active:scale-90 transition-transform"
+                className="w-14 h-14 rounded-full bg-black/65 flex items-center justify-center text-white relative active:scale-90 transition-transform"
               >
                 <svg className="absolute inset-0 w-14 h-14 -rotate-90 pointer-events-none" viewBox="0 0 56 56">
                   <circle cx="28" cy="28" r="24" fill="none" stroke="white" strokeWidth="2.5" className="opacity-20" />
@@ -194,7 +220,6 @@ export const VideoNotePlayer = ({
                     strokeLinecap="round"
                     strokeDasharray={uploadCirc}
                     strokeDashoffset={uploadOffset}
-                    className="transition-all duration-150"
                   />
                 </svg>
                 <X size={22} strokeWidth={2.5} className="relative z-10" />
@@ -203,21 +228,12 @@ export const VideoNotePlayer = ({
           )}
         </div>
 
-        {/* КОЛЬЦО ПРОГРЕССА КАК В TELEGRAM ПРИ ПРОСМОТРЕ СО ЗВУКОМ */}
         {isExpanded && !isUploading && (
           <svg
             className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none z-20"
             viewBox="0 0 100 100"
           >
-            <circle
-              cx="50"
-              cy="50"
-              r={ringR}
-              fill="none"
-              stroke="white"
-              strokeWidth="2.2"
-              className="opacity-25"
-            />
+            <circle cx="50" cy="50" r={ringR} fill="none" stroke="white" strokeWidth="2.2" className="opacity-25" />
             <circle
               cx="50"
               cy="50"
@@ -228,19 +244,16 @@ export const VideoNotePlayer = ({
               strokeLinecap="round"
               strokeDasharray={ringCirc}
               strokeDashoffset={ringOffset}
-              style={{ filter: 'drop-shadow(0 0 2px rgba(0,0,0,0.45))' }}
             />
           </svg>
         )}
 
-        {/* ДЛИТЕЛЬНОСТЬ / ТАЙМЕР ПОВЕРХ КРУЖКА */}
-        <div className="absolute bottom-1 left-1 z-20 bg-black/55 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums flex items-center gap-1 backdrop-blur-md pointer-events-none shadow-sm">
+        <div className="absolute bottom-1 left-1 z-20 bg-black/65 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums flex items-center gap-1 pointer-events-none">
           <span>{formatSecTimer(displaySec)}</span>
           {!isExpanded && <VolumeX size={11} strokeWidth={2.4} className="opacity-85" />}
         </div>
 
-        {/* ВРЕМЯ И ГАЛОЧКИ ПОВЕРХ КРУЖКА */}
-        <div className="absolute bottom-1 right-1 z-20 bg-black/55 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 backdrop-blur-md pointer-events-none shadow-sm">
+        <div className="absolute bottom-1 right-1 z-20 bg-black/65 text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1 pointer-events-none">
           <span>{timeStr}</span>
           {isMe && !isChannel && (
             (isUploading || isSending)
